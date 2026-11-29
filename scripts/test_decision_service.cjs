@@ -10,13 +10,15 @@ let resolveRun;
 let failLoad = false;
 let threadConfig = {};
 let loadedThreads;
+let maxThreads = 16;
+let loadedLayaThreads;
 const native = {
   h2oLoadAsync: async (_path, threads) => { loadedThreads = threads; if (failLoad) throw new Error('load failed'); return JSON.stringify({cpu_threads:Math.min(threads,6)}); },
   h2oReleaseAsync: async () => {},
   h2oDecideAsync: () => new Promise(resolve => { resolveRun = resolve; }),
 };
 const legacy = {
-  loadLaya: async () => { legacyLoaded = true; },
+  loadLaya: async (_filesDir, threads) => { legacyLoaded = true; loadedLayaThreads = threads; },
   releaseLaya: async () => { legacyLoaded = false; },
   isLayaReady: () => true,
   isLayaLoaded: () => legacyLoaded,
@@ -28,7 +30,12 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../en
 const execution=executionContext.exports;
 const context = {exports:{}, require: name => {
   if (name.includes('ModelExecutionService')) return execution;
-  if (name.includes('NativeInferenceService')) return {NativeInferenceService:class {async cancelTitleGeneration(){}}};
+  if (name.includes('NativeInferenceService')) return {
+    NativeInferenceService: class {
+      async cancelTitleGeneration() {}
+      modelThreadInfo() { return { maxThreads }; }
+    }
+  };
   if (name === 'libentry.so') return {default:native};
   if (name === '@ohos.file.fs') return {default:{statSync:()=>({isFile:()=>true}),readText:async()=>JSON.stringify(threadConfig)}};
   if (name.includes('LayaDecisionService')) return legacy;
@@ -67,7 +74,13 @@ const h2o = {id:'h2o',configPath:'/h2o/config.json'};
   await service.loadDecision('/files', h2o);
   assert.equal(loadedThreads, 8);
   await service.releaseDecision();
-  for (const invalid of [0, 17, 4.5, '8']) {
+  maxThreads = 6;
+  threadConfig = {thread_num: 17};
+  assert.equal(await service.loadDecision('/files', h2o), 6);
+  assert.equal(loadedThreads, 6);
+  await service.releaseDecision();
+  maxThreads = 16;
+  for (const invalid of [0, 4.5, '8']) {
     threadConfig = {thread_num: invalid};
     await assert.rejects(service.loadDecision('/files', h2o), /thread_num/);
     assert.equal(service.isDecisionLoaded(), false);
@@ -85,7 +98,9 @@ const h2o = {id:'h2o',configPath:'/h2o/config.json'};
   await assert.rejects(service.loadDecision('/files',h2o));
   assert.equal(service.isDecisionLoaded(),false);
   assert.equal(states.at(-1),'idle');
+  maxThreads = 2;
   await service.loadDecision('/files',{id:'laya'});
+  assert.equal(loadedLayaThreads, 2);
   await assert.rejects(service.decide('/files','record','choice','question',['a','b'],['a','b'],['a','b']));
   assert.equal(service.isDecisionLoaded(),false);
   assert.equal(states.at(-1),'idle');
