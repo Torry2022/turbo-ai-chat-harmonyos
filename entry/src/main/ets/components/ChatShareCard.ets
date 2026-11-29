@@ -1,4 +1,6 @@
 import { DisplayFormula } from './DisplayFormula'
+import { CodeBlockText } from './CodeBlockText'
+import { codeLanguageLabel } from '../utils/codeHighlight'
 import fileUri from '@ohos.file.fileuri'
 import { StreamingText } from './StreamingText'
 import { CHAT_SHARE_CARD_WIDTH, CHAT_SHARE_CONTENT_INSET, CHAT_SHARE_OUTER_INSET, CHAT_SHARE_TABLE_CELL_PADDING,
@@ -85,10 +87,11 @@ export struct ChatShareCard {
     } else if (block.type === 'code') {
       Column({ space: 5 }) {
         if (block.language) {
-          Text(block.language).fontSize(11).fontColor(this.muted()).width('100%').textAlign(TextAlign.End)
+          Text(codeLanguageLabel(block.language)).fontSize(11).fontColor(this.muted())
+            .width('100%').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        Text(block.text).fontFamily('monospace').fontSize(13).lineHeight(20)
-          .fontColor(this.ink()).width('100%').wordBreak(WordBreak.BREAK_WORD)
+        CodeBlockText({ text: block.text, runs: this.piece.codeRuns ?? [], dark: this.dark,
+          ink: this.ink(), textLineHeight: 20 })
       }.width('100%').padding(10).backgroundColor(this.inset()).borderRadius(6)
     } else if (block.type === 'horizontal-rule') {
       Divider().color(this.rule())

@@ -12,6 +12,7 @@ export interface MarkdownBlock {
   text: string
   items: string[]
   language: string
+  codeClosed?: boolean
   startNumber?: number
   headers?: string[]
   rows?: string[][]
@@ -468,6 +469,7 @@ function parseLightMarkdownUncached(content: string): MarkdownBlock[] {
         const block = emptyBlock('code')
         block.text = codeLines.join('\n')
         block.language = codeLanguage
+        block.codeClosed = true
         blocks.push(block)
         codeLines.length = 0
         codeLanguage = ''

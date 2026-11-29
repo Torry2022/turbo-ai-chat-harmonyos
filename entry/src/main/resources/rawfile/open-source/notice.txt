@@ -19,3 +19,6 @@ https://modelscope.cn/models/MNN/Qwen3-4B-Instruct-2507-MNN
 
 The MNN tokenizer includes utf8proc under its MIT and Unicode data licenses.
 The full license and copyright notices are in third_party/mnn/utf8proc/LICENSE.md.
+
+Python syntax highlighting includes PrismJS 1.30.0 under the MIT License.
+The license is included in Open Source Licenses and Notices.

@@ -1,6 +1,7 @@
 import { ChatMessage } from '../models/ChatTypes'
 import { parseAssistantText } from './thinking'
 import { MarkdownBlock, parseLightMarkdown } from './markdown'
+import { CodeRun, highlightCode, sliceCodeRuns } from './codeHighlight'
 import { MarkdownTableSection, splitTableColumns, tableColumnWidths } from './markdownTable'
 
 export const CHAT_SHARE_CARD_WIDTH = 420
@@ -68,6 +69,7 @@ export interface ChatSharePiece {
   kind: string
   index: number
   block?: MarkdownBlock
+  codeRuns?: CodeRun[]
   table?: MarkdownTableSection
   omittedColumns?: number
   text?: string
@@ -121,6 +123,15 @@ export function planChatShare(turns: ChatShareTurn[], thinking: boolean, metrics
               block: { type: block.type, text: block.text, items: block.items,
               language: block.language, headers: block.headers, rows: rows.slice(row, row + 3) } })
           }
+        }
+      } else if (block.type === 'code') {
+        const runs = highlightCode(block.text, block.language, block.codeClosed === true)
+        let offset = 0
+        const parts = block.text.length > 420 ? splitShareText(block.text, 420) : [block.text]
+        for (const text of parts) {
+          pieces.push({ kind: 'block', index, block: { type: block.type, text, items: block.items,
+            language: block.language }, codeRuns: sliceCodeRuns(runs, offset, offset + text.length) })
+          offset += text.length
         }
       } else if (block.items.length > 8) {
         for (let item = 0; item < block.items.length; item += 8) {

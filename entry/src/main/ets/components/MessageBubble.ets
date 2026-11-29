@@ -1,4 +1,6 @@
 import { DisplayFormula } from './DisplayFormula'
+import { CodeBlockText } from './CodeBlockText'
+import { codeLanguageLabel, highlightCode } from '../utils/codeHighlight'
 import { canShareChatReply } from '../utils/chatShare'
 import { GenerationDetailsDialog } from './GenerationDetailsDialog'
 import { ChatDataService } from '../services/ChatDataService'
@@ -78,6 +80,7 @@ export struct MessageBubble {
   private answerSelection: Map<string, MessageSelectionPart> = new Map()
   private selectionController: SelectionContainerController | undefined = undefined
   @StorageLink('chatMouseInput') private mouseInput: boolean = false
+  @StorageProp('darkAppearance') private darkAppearance: boolean = false
   @State private hovered: boolean = false
   @State private actionsFocused: boolean = false
   @State private copied: boolean = false
@@ -397,26 +400,31 @@ export struct MessageBubble {
       DisplayFormula({ source: this.markdownBlock(blockIndex).text })
     } else if (this.markdownBlock(blockIndex).type === 'code') {
       Stack({ alignContent: Alignment.TopEnd }) {
-        Text(this.codeText(blockIndex))
-          .textContentAlign(TextContentAlign.TOP)
-          .onTextSelectionChange((start: number, end: number) => {
+        CodeBlockText({
+          text: this.codeText(blockIndex),
+          runs: highlightCode(this.codeText(blockIndex), this.markdownBlock(blockIndex).language,
+            this.markdownBlock(blockIndex).codeClosed === true),
+          dark: this.darkAppearance,
+          selectable: true,
+          onSelectionChange: (start: number, end: number) => {
             this.updateAnswerSelection(this.codeText(blockIndex), start, end, blockIndex)
-          })
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+          }
+        })
           .width('100%')
-          .fontSize(13)
-          .lineHeight(19)
-          .fontColor($r('app.color.code_text'))
-          .fontFamily('monospace')
           .padding({ top: 44, bottom: 8, left: 8, right: 8 })
           .backgroundColor($r('app.color.code_background'))
           .borderRadius($r('app.float.card_radius'))
-        Button('复制')
-          .attributeModifier(new CompactActionStyle())
-          .padding({ left: 8, right: 8 })
-          .margin({ top: 9, right: 4 })
-          .onClick(() => this.copyText(this.codeText(blockIndex)))
+        Row() {
+          if (this.markdownBlock(blockIndex).language) {
+            Text(codeLanguageLabel(this.markdownBlock(blockIndex).language))
+              .fontSize(12).fontColor($r('app.color.text_muted'))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+          }
+          Blank()
+          Button('复制').attributeModifier(new CompactActionStyle())
+            .padding({ left: 8, right: 8 }).flexShrink(0)
+            .onClick(() => this.copyText(this.codeText(blockIndex)))
+        }.width('100%').padding({ left: 8, right: 4 }).margin({ top: 9 })
       }
       .width('100%')
     } else if (this.markdownBlock(blockIndex).type === 'blockquote') {
