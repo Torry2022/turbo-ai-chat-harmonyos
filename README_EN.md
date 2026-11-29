@@ -54,25 +54,25 @@ The project can serve as a development and integration reference for local AI ap
 
 ## Recent Highlights
 
-**Share conversations, compare model trials, and control Turbo over USB (v2.3.0)**
+### v2.3.0 — Chat image sharing, trial history and Turbo CLI
 
+- **Control multiple devices from one computer.** Use the Turbo CLI over HDC to import chat models, load models, manage the API and run inference concurrently on multiple devices. Connect over USB or network debugging. USB works with offline devices.
 - **Share conversations as images.** Select one or more turns, preview a light or dark image, then save or share it. Wide tables scroll in chat and can be exported in sections. Python code blocks retain syntax highlighting in chat and shared images.
 - **Keep and compare model trials.** Browse past runs, filter by model and compare two records. Chat and trials use time to first meaningful model output for TTFT.
-- **Operate Turbo from a computer.** Use the Turbo CLI over HDC to import chat models, load models, start the API service and run inference over USB, including on offline devices.
 - **Recover from model load failures.** Retry from the dialog, copy diagnostics or check an interrupted load after reopening the app. Thread controls for all four model types respect the device limit.
 
-**Model downloads and chat model trials (v2.2.0)**
+### v2.2.0 — Manage downloads and try chat models
 
 - **Download tasks.** Check download progress from other tabs and resume unfinished downloads from the floating button after reopening the app.
 - **Chat model trials.** Run the currently loaded chat model with a fixed prompt from the Models page and see time to first output, generation speed, and the app’s peak sampled resident memory.
 - **Model Gallery.** Compare download sizes for H2O-Lightning-4B INT4 and INT8. The Models page and Model Gallery use the same category tabs.
 
-**Embedding models and text embeddings API (v2.1.0)**
+### v2.1.0 — On-device embeddings through the local API
 
 - Run embedding models on your device to turn text into vectors for semantic search, text similarity and related applications.
 - Download and load an embedding model from the Model Gallery, then provide text embeddings to other apps through the OpenAI-compatible API, with batch processing support.
 
-**Conversation management and local inference (v2.0.0)**
+### v2.0.0 — Conversation control and local inference improvements
 
 - **Export, backup and restore.** Export conversations as Markdown or ZIP files with images. Full-history backups preserve images, every answer version and branch origins.
 - **Conversation branches.** Create an independent conversation from an assistant answer, retain its history and return to the source conversation.
@@ -83,6 +83,9 @@ The project can serve as a development and integration reference for local AI ap
 - **Downloads and resource optimization.** Resolve complete model revisions before downloading, improve file validation and failure messages, and resume interrupted downloads. Improve background task management on supported devices and reduce H2O-Lightning loading memory and storage requirements.
 - **Interface improvements.** Scroll truncated history titles on mouse hover, clarify model sources and disabled actions, and improve phone conversation headers and startup system-bar coverage.
 
+<details>
+<summary>View v1.22.0 and earlier releases</summary>
+
 **Decision models and runtime settings (v1.22.0)**
 
 - Download H2O-Lightning INT8 from the Model Gallery for text and image choice, score and boolean tasks through the trial dialog or API.
@@ -90,9 +93,6 @@ The project can serve as a development and integration reference for local AI ap
 - Identify loaded models by full names and status tags, with single-line scrolling for long names and simpler decision and reranking setup.
 - Fix template recognition for thinking controls, reduce state updates and parsing work while scrolling chats, and preserve document order when copying across text blocks.
 - Use blue selection accents in phone navigation.
-
-<details>
-<summary>Earlier releases</summary>
 
 **Startup presentation (v1.21.1)**
 
@@ -268,42 +268,31 @@ Open Turbo AI Chat and enable **命令行控制** (CLI control) on the API Servi
 
 ## Features
 
-### Conversations and history
+Turbo AI Chat is a local AI application for HarmonyOS NEXT that runs a range of MNN models directly on phones, tablets and PCs. Local chat is its primary experience, supported by model management, runtime monitoring and services for other software. Users can work with AI directly on the device or integrate on-device inference into their own applications and workflows. Model inference stays on the device, and the main features work without an internet connection once models are installed.
 
-- Run text and multimodal models on-device, with streaming Markdown, code blocks, tables and reasoning. Chat offline after installing a model.
-- Stop generation, edit questions and regenerate answers. Retain earlier answer versions and use the selected version in follow-up context.
-- Preserve generated content after stopping, timeout or output-limit termination, with a status tag in the bubble header. Valid answer text remains available to later questions.
-- Save conversations and images locally. Search titles, messages and earlier answer versions. Generate new conversation titles when idle after the first reply, while preserving manual titles.
-- Branch from an assistant answer with the history, images and answer versions through that point, and return to the source conversation.
-- Export a conversation as Markdown or a ZIP with its images. Back up and restore complete history through Settings, appending restored conversations as independent copies.
-- Open an answer’s More menu to share one or more turns as a picture. Preview the image, then save it to Photos or share it through the system share sheet.
+### Local chat
 
-### Images and context
+Run text and multimodal large language models on the device through MNN, with streaming output, stop control, question editing, regeneration, deep thinking and multi-turn text or image conversations. Replies can render Markdown, code, formulas, tables and reasoning content, while offline Mandarin dictation provides another input method.
 
-- Attach one image per message and preview or remove it before sending. Open message images full-screen with pinch zoom, double-tap zoom and panning.
-- Ask follow-up questions about the same image. Each request context supports one image; start a new conversation when changing images.
-- Inspect the context used for the latest answer and why messages were omitted. When the model declares a capacity, reserve space for the output and trim older complete exchanges first.
-- Toggle deep thinking for supported models, with a per-model choice applied to the next generation. Text conversations can reuse matching context caches.
+### Model management
 
-### Models and runtime settings
+Download models from the Model Gallery or import compatible MNN chat models from a folder, ZIP file or pushed directory. The app manages chat, decision, embedding and reranking models, with controls for loading, switching, release, ordering, startup loading, threads and generation settings.
 
-- Browse conversation, decision, embedding and reranking models in the Model Gallery, with independent loading and management. Conversation models also support folder, ZIP and pushed-directory imports.
-- Adjust CPU threads for all four categories and reload to apply runtime changes. Generation parameters and thinking settings take effect on the next generation.
-- View local loading records, loaded models and current memory on the Models page. Release models individually and select a conversation model to load at startup.
-- Try choice, score and boolean tasks in the decision dialog or through the API. Use reranking models through the API to rank candidate passages.
+### Conversation history
 
-### Input, copying and adaptive layouts
+Conversations, images and answer versions stay on the device and can be searched, renamed, deleted or branched, with the context used for an answer available for inspection. Conversations can also become shareable pictures, Markdown files or image-inclusive ZIP files, while complete history supports backup and restore.
 
-- Use the app on phones, tablets and PCs with window-adaptive layouts and Light, Dark or System appearance. Phone conversation headers use native background blur.
-- Dictate in Mandarin offline and expand long drafts for editing. Physical keyboards support Enter to send, Shift+Enter for a new line, Ctrl+N for a new conversation and Esc to close dismissible windows. Input-method candidate selection takes priority.
-- Copy selected message text across Markdown blocks on API 26 or later. Selections copy visible text, bubble copy preserves Markdown and code-block buttons copy code only.
-- Hover over truncated history titles to scroll them into view and double-click the conversation title to rename it. Wide windows provide a history sidebar and PC menus.
+### API services
 
-### APIs and runtime monitoring
+Expose OpenAI-compatible Chat Completions and Responses endpoints together with decision, embedding, reranking and runtime APIs, including streaming output, image input and optional authentication. Services can be reached over the LAN or forwarded with HDC over USB to an offline device. The Turbo CLI manages models and services, runs inference and controls multiple devices concurrently.
 
-- Expose an OpenAI-compatible LAN chat API, plus decision, embedding, reranking and runtime endpoints, with streaming and optional Bearer authentication.
-- View CPU, RSS resident memory, temperature and other metrics in the chat status bar and Monitor page. Inspect and export the model source, threads, generation settings and timings saved with each answer version.
-- Content diagnostics are off by default and can be enabled temporarily in Settings. Turning them off, restarting the app or deleting a conversation clears the record. See [Development checks](#development-checks).
+### Runtime monitoring
+
+The Monitor page brings together model status, CPU, memory, temperature and storage use. Each answer exposes first-token latency, generation speed, token counts and effective runtime settings. Loaded chat models can also be tried from the Models page, with results retained for later comparison.
+
+### One codebase across devices
+
+The same application adapts to phones, tablets and PCs, switching navigation, sidebars and content layouts with the window width. It supports Light, Dark and System appearance options together with touch, mouse and physical keyboard interaction.
 
 ## Screenshots
 
@@ -412,17 +401,52 @@ At the output limit, Chat Completions returns `finish_reason: length`, while Res
 
 ### Use the API over USB when the device is offline
 
-With a USB debugging connection, a computer can call the API even when the device lacks internet access or a LAN address. Start the API service on the device and load the model you need. This example forwards port `18080` on the computer to port `8080` on the device. Replace the second port if the app uses a different one.
+Connect the device to your computer with a data cable and enable USB debugging. Load a chat model in Turbo, then start the service on the API page. The Command-line control toggle is for the Turbo CLI.
 
-```sh
-hdc list targets
-hdc -t DEVICE_ID fport tcp:18080 tcp:8080
-curl -f -H "Authorization: Bearer ${TURBO_API_KEY}" http://127.0.0.1:18080/v1/models
+The API client on the computer connects to `http://127.0.0.1:18080/v1`. In the `fport` command, the first port (`18080`) is on the computer. You can choose another available port and update the client URL to match. The second port (`8080`) is on the HarmonyOS device and must match the port shown on Turbo's API page. HDC forwards the request over USB, so the device can respond without Wi-Fi or a LAN connection.
+
+Run this example in PowerShell 7.2 or later. Replace `DEVICE_ID` with the USB device ID shown by `hdc list targets -v`. At the `TURBO_API_KEY` prompt, enter the API key from Turbo's API page. Press Enter if API authentication is off.
+
+```powershell
+hdc list targets -v
+$device = 'DEVICE_ID'
+$forward = hdc -t $device fport tcp:18080 tcp:8080
+if ($LASTEXITCODE -ne 0 -or "$forward" -notmatch 'result\s*:\s*OK') {
+    throw "HDC could not forward the port: $forward"
+}
+
+$base = 'http://127.0.0.1:18080/v1'
+$apiKey = Read-Host 'TURBO_API_KEY' -MaskInput
+$headers = @{}
+if ($apiKey) { $headers.Authorization = "Bearer $apiKey" }
+
+$models = Invoke-RestMethod -Uri "$base/models" -Headers $headers -NoProxy
+$models.data | Select-Object id
 ```
 
-Replace `DEVICE_ID` with the USB device identifier. These commands use Bash. In PowerShell, use `curl.exe` and `$env:TURBO_API_KEY`. Supply your locally stored API key when authentication is enabled. Otherwise, omit the header. Use `http://127.0.0.1:18080` as the base URL on the computer. For image input on an offline device, use a Base64 data URI.
+Replace `CHAT_MODEL_ID` with the ID of a loaded chat model from the response, then run this in the same terminal. If the list is empty, load a chat model in the app first.
 
-Run `hdc fport ls` to inspect the rule and `hdc -t DEVICE_ID fport rm tcp:18080 tcp:8080` to remove it when finished. See the [device operations guide](docs/agent-device-guide.md) for model transfer and installation.
+```powershell
+$body = @{
+    model = 'CHAT_MODEL_ID'
+    messages = @(@{ role = 'user'; content = 'Reply with one number only: What is 8 plus 4?' })
+    max_tokens = 128
+    stream = $false
+} | ConvertTo-Json -Depth 5 -Compress
+
+$reply = Invoke-RestMethod -Method Post -Uri "$base/chat/completions" `
+    -Headers $headers -ContentType 'application/json; charset=utf-8' `
+    -Body $body -NoProxy -TimeoutSec 90
+$reply.choices[0].message.content
+```
+
+In the offline MatePad Edge test, the model returned `12` to this arithmetic question in Chinese. Remove the forward when you finish.
+
+```powershell
+hdc -t $device fport rm tcp:18080 tcp:8080
+```
+
+Other OpenAI-compatible clients can also use `http://127.0.0.1:18080/v1`. For image input on an offline device, use a Base64 data URI. See the [device operations guide](docs/agent-device-guide.md) for offline model transfer and installation.
 
 ### Runtime status
 

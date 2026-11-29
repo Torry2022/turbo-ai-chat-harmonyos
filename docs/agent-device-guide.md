@@ -65,7 +65,9 @@ hdc -t DEVICE_ID shell bm dump -n com.torry.turbochat
 
 在目标设备上打开 Turbo，在「API 服务」页开启「命令行控制」，点击密钥框复制控制密钥。通过交互式密钥提示输入，或由用户将控制密钥设为当前终端的 `TURBO_CONTROL_KEY`。推理服务启用鉴权时，用同样方式提供单独的 `TURBO_API_KEY`。在本机交接密钥，避免出现在聊天、命令参数、脚本或日志。关闭命令行控制或点击「重新生成」后，旧控制密钥不能再发起命令。
 
-断网设备使用 USB 连接。运行 `hdc list targets` 找到目标 ID，再用 `--device` 或 `TURBO_DEVICE` 指定。CLI 会按次创建和清理 HDC 端口转发。控制端只监听设备回环地址，推理服务也可以用 `api start --local` 限定在设备本机。
+通过 USB 或网络调试连接设备，断网时使用 USB。运行 `hdc list targets` 找到目标 ID，再用 `--device` 或 `TURBO_DEVICE` 指定。控制端只监听设备回环地址，推理服务也可以用 `api start --local` 限定在设备本机。
+
+一台电脑可以同时操作多台设备。每台设备各自开启命令行控制。建议为每台设备开一个终端，分别设置 `TURBO_DEVICE` 和对应的 `TURBO_CONTROL_KEY`。设备开启 API 鉴权时，为该终端提供对应的 `TURBO_API_KEY`。CLI 会为每次调用单独创建和清理电脑端的 HDC 转发端口，两台设备都用默认的 `8080` 端口也可以并行调用。
 
 ```sh
 turbo --device DEVICE_ID status --json
@@ -120,25 +122,70 @@ hdc -t DEVICE_ID file send -b com.torry.turbochat Qwen3-4B-Instruct-2507-MNN /da
 
 从 App 的「API 服务」页启动服务，或通过 CLI 执行 `turbo --device DEVICE_ID api start --local`。以实际配置端口为准，默认是 `8080`。开启鉴权时，将本机保存的 API Key 作为 `Authorization: Bearer ...` 传入。可以在服务启动后按需加载模型。先调用 `GET /v1/models` 并从返回值读取实际模型 ID，状态码 200 但列表为空表示当前没有已加载模型。
 
-| 调用程序的位置 | Base URL |
+| 调用程序的位置 | OpenAI 兼容客户端的 Base URL |
 | --- | --- |
-| 与 Turbo 在同一台设备 | `http://127.0.0.1:8080` |
-| 与 Turbo 在同一局域网的电脑 | 使用 App 服务页显示的设备地址和端口 |
-| 通过 USB 连接断网设备的电脑 | 先做 HDC 正向转发，再访问电脑的 `http://127.0.0.1:18080` |
+| 与 Turbo 在同一台设备 | `http://127.0.0.1:8080/v1` |
+| 与 Turbo 在同一局域网的电脑 | 使用 App 服务页显示的设备地址和端口，在末尾加 `/v1` |
+| 通过 USB 连接断网设备的电脑 | 先做 HDC 正向转发，Base URL 为 `http://127.0.0.1:18080/v1` |
 
-USB 转发示例。启用了鉴权时，使用由本机设置的 `TURBO_API_KEY`：
+### 通过 USB 发送对话请求
 
-```sh
-hdc -t DEVICE_ID fport tcp:18080 tcp:8080
-curl -f -H "Authorization: Bearer ${TURBO_API_KEY}" http://127.0.0.1:18080/v1/models
-hdc fport ls
+用数据线连接电脑并开启设备的 USB 调试，在 App 内加载对话模型、启动 API 服务。下面在电脑上直接用 PowerShell 调用接口。
+
+电脑上的 API 客户端访问 `http://127.0.0.1:18080/v1`。在 `fport` 命令中，第一个端口 `18080` 在电脑上。改用其他空闲端口时，客户端地址也要改成对应端口。第二个端口 `8080` 在鸿蒙设备上，必须与 Turbo「API 服务」页显示的端口一致。HDC 会沿 USB 转发请求，设备无需接入 Wi-Fi 或局域网。
+
+同时转发两台设备时，分别指定设备 ID 和电脑端口，例如 `18080` 和 `18081`。两台设备自己的服务端口都可以是 `8080`。
+
+用 PowerShell 7.2 或更新版本执行以下示例。将 `DEVICE_ID` 替换为 `hdc list targets -v` 列出的 USB 设备 ID。出现 `TURBO_API_KEY` 提示时，输入 Turbo「API 服务」页的 API Key。未开启鉴权时直接按 Enter。
+
+```powershell
+hdc list targets -v
+$device = 'DEVICE_ID'
+$forward = hdc -t $device fport tcp:18080 tcp:8080
+if ($LASTEXITCODE -ne 0 -or "$forward" -notmatch 'result\s*:\s*OK') {
+    throw "HDC could not forward the port: $forward"
+}
+
+$base = 'http://127.0.0.1:18080/v1'
+$apiKey = Read-Host 'TURBO_API_KEY' -MaskInput
+$headers = @{}
+if ($apiKey) { $headers.Authorization = "Bearer $apiKey" }
+
+$models = Invoke-RestMethod -Uri "$base/models" -Headers $headers -NoProxy
+$models.data | Select-Object id
 ```
 
-以上是 Bash 写法。Windows PowerShell 使用 `curl.exe` 和 `$env:TURBO_API_KEY`。服务未启用鉴权时可去掉请求头。使用完毕可删除本次规则：
+将 `CHAT_MODEL_ID` 换成上一步返回的已加载对话模型 ID，在同一个终端发送请求。若列表为空，先在 App 中加载对话模型。
 
-```sh
+```powershell
+$body = @{
+    model = 'CHAT_MODEL_ID'
+    messages = @(@{ role = 'user'; content = '只回复一个数字：8 加 4 等于多少？' })
+    max_tokens = 128
+    stream = $false
+} | ConvertTo-Json -Depth 5 -Compress
+
+$reply = Invoke-RestMethod -Method Post -Uri "$base/chat/completions" `
+    -Headers $headers -ContentType 'application/json; charset=utf-8' `
+    -Body $body -NoProxy -TimeoutSec 90
+$reply.choices[0].message.content
+```
+
+这一条请求在断网的 MatePad Edge 上实测返回了 `12`。用完后删除本次转发规则。
+
+```powershell
+hdc -t $device fport rm tcp:18080 tcp:8080
+```
+
+可运行 `hdc fport ls` 检查转发规则。使用 Bash 时，也可以用以下命令检查连接。启用鉴权时，从本机环境读取 `TURBO_API_KEY`。未启用时省略 `-H` 和请求头。
+
+```bash
+hdc -t DEVICE_ID fport tcp:18080 tcp:8080
+curl --noproxy 127.0.0.1 -f -H "Authorization: Bearer ${TURBO_API_KEY}" http://127.0.0.1:18080/v1/models
 hdc -t DEVICE_ID fport rm tcp:18080 tcp:8080
 ```
+
+### 可调用的接口
 
 | 任务 | 接口 |
 | --- | --- |
