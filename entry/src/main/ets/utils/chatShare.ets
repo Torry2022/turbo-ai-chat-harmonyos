@@ -1,6 +1,14 @@
 import { ChatMessage } from '../models/ChatTypes'
 import { parseAssistantText } from './thinking'
 import { MarkdownBlock, parseLightMarkdown } from './markdown'
+import { MarkdownTableSection, splitTableColumns, tableColumnWidths } from './markdownTable'
+
+export const CHAT_SHARE_CARD_WIDTH = 420
+export const CHAT_SHARE_OUTER_INSET = 12
+export const CHAT_SHARE_CONTENT_INSET = 23
+export const CHAT_SHARE_TABLE_FONT_SIZE = 12
+export const CHAT_SHARE_TABLE_CELL_PADDING = 5
+const CHAT_SHARE_CONTENT_WIDTH = CHAT_SHARE_CARD_WIDTH - 2 * (CHAT_SHARE_OUTER_INSET + CHAT_SHARE_CONTENT_INSET)
 
 export interface ChatShareTurn {
   id: number
@@ -60,8 +68,15 @@ export interface ChatSharePiece {
   kind: string
   index: number
   block?: MarkdownBlock
+  table?: MarkdownTableSection
+  omittedColumns?: number
   text?: string
   label?: boolean
+}
+
+export interface ChatShareLayout {
+  pieces: ChatSharePiece[]
+  hasWideTables: boolean
 }
 
 function splitShareText(text: string, limit: number): string[] {
@@ -81,8 +96,10 @@ function splitShareText(text: string, limit: number): string[] {
   return parts
 }
 
-export function chatSharePieces(turns: ChatShareTurn[], thinking: boolean, metrics: boolean): ChatSharePiece[] {
+export function planChatShare(turns: ChatShareTurn[], thinking: boolean, metrics: boolean, showAllColumns: boolean,
+  measureTableCell: (text: string, header: boolean) => number): ChatShareLayout {
   const pieces: ChatSharePiece[] = [{ kind: 'top', index: 0 }]
+  let hasWideTables = false
   turns.forEach((turn: ChatShareTurn, index: number) => {
     pieces.push({ kind: 'question', index })
     if (thinking && turn.thinking) {
@@ -91,10 +108,19 @@ export function chatSharePieces(turns: ChatShareTurn[], thinking: boolean, metri
     }
     pieces.push({ kind: 'answer', index })
     for (const block of turn.blocks) {
-      if (block.type === 'table' && block.rows && block.rows.length > 3) {
-        for (let row = 0; row < block.rows.length; row += 3) {
-          pieces.push({ kind: 'block', index, block: { type: block.type, text: block.text, items: block.items,
-            language: block.language, headers: block.headers, rows: block.rows.slice(row, row + 3) } })
+      if (block.type === 'table') {
+        const widths = tableColumnWidths(block, measureTableCell, CHAT_SHARE_TABLE_CELL_PADDING, 36, CHAT_SHARE_CONTENT_WIDTH)
+        const rows = block.rows ?? []
+        const sections = splitTableColumns(widths, CHAT_SHARE_CONTENT_WIDTH)
+        if (sections.length > 1) hasWideTables = true
+        const visible = showAllColumns ? sections : sections.slice(0, 1)
+        const omittedColumns = !showAllColumns && sections.length > 1 ? widths.length - sections[0].columns.length : 0
+        for (const table of visible) {
+          for (let row = 0; row < Math.max(1, rows.length); row += 3) {
+            pieces.push({ kind: 'block', index, table, omittedColumns: row + 3 >= rows.length ? omittedColumns : 0,
+              block: { type: block.type, text: block.text, items: block.items,
+              language: block.language, headers: block.headers, rows: rows.slice(row, row + 3) } })
+          }
         }
       } else if (block.items.length > 8) {
         for (let item = 0; item < block.items.length; item += 8) {
@@ -114,5 +140,5 @@ export function chatSharePieces(turns: ChatShareTurn[], thinking: boolean, metri
     if (chatShareStatus(turn.reply).label || (metrics && turn.reply.perfMetrics)) pieces.push({ kind: 'tail', index })
   })
   pieces.push({ kind: 'footer', index: 0 })
-  return pieces
+  return { pieces, hasWideTables }
 }

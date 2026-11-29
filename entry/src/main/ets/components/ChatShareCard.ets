@@ -1,8 +1,10 @@
 import { DisplayFormula } from './DisplayFormula'
 import fileUri from '@ohos.file.fileuri'
 import { StreamingText } from './StreamingText'
-import { ChatSharePiece, ChatShareTurn, chatShareStatus } from '../utils/chatShare'
+import { CHAT_SHARE_CARD_WIDTH, CHAT_SHARE_CONTENT_INSET, CHAT_SHARE_OUTER_INSET, CHAT_SHARE_TABLE_CELL_PADDING,
+  CHAT_SHARE_TABLE_FONT_SIZE, ChatSharePiece, ChatShareTurn, chatShareStatus } from '../utils/chatShare'
 import { MarkdownBlock } from '../utils/markdown'
+import { MarkdownTableSection } from '../utils/markdownTable'
 import { formatPerfMetrics } from '../utils/generationText'
 
 @Component
@@ -29,7 +31,6 @@ export struct ChatShareCard {
   @Prop title: string = ''
   @Prop metrics: boolean = false
   @Prop dark: boolean = false
-  @Prop cardWidth: number = 420
   @Prop piece: ChatSharePiece = { kind: 'top', index: 0 }
 
   private ink(): string { return this.dark ? '#EAF4FF' : '#292929' }
@@ -53,42 +54,33 @@ export struct ChatShareCard {
     return values.join('  /  ')
   }
 
-  private tableColumns(count: number): number[][] {
-    const groups: number[][] = []
-    for (let start = 1; start < count; start += 3) {
-      const group = [0]
-      for (let index = start; index < Math.min(count, start + 3); index++) group.push(index)
-      groups.push(group)
-    }
-    return groups.length > 0 ? groups : [[0]]
+  @Builder
+  private TableRow(row: string[], table: MarkdownTableSection, header: boolean) {
+    Row() {
+      ForEach(table.columns, (column: number, index: number) => {
+        Text(row[column] ?? '').fontSize(CHAT_SHARE_TABLE_FONT_SIZE).fontColor(this.ink())
+          .fontWeight(header ? FontWeight.Medium : FontWeight.Normal)
+          .padding({ left: CHAT_SHARE_TABLE_CELL_PADDING, right: CHAT_SHARE_TABLE_CELL_PADDING, top: 7, bottom: 7 })
+          .width(table.widths[index]).wordBreak(WordBreak.BREAK_WORD)
+      }, (column: number) => String(column))
+    }.width('100%').alignItems(VerticalAlign.Top)
+      .backgroundColor(header ? (this.dark ? '#203447' : '#E9EEF3') : Color.Transparent)
   }
 
   @Builder
-  private TableRow(row: string[], columns: number[], header: boolean) {
-    Row() {
-      ForEach(columns, (column: number) => {
-        Text(row[column] ?? '').fontSize(12).fontColor(this.ink())
-          .fontWeight(header ? FontWeight.Medium : FontWeight.Normal)
-          .padding({ left: 5, right: 5, top: 7, bottom: 7 }).layoutWeight(1)
-      }, (column: number) => String(column))
-    }.width('100%').backgroundColor(header ? (this.dark ? '#203447' : '#E9EEF3') : Color.Transparent)
+  private Table(block: MarkdownBlock, table: MarkdownTableSection) {
+    Column() {
+      if (block.headers) this.TableRow(block.headers, table, true)
+      ForEach(block.rows ?? [], (row: string[]) => {
+        this.TableRow(row, table, false)
+        Divider().color(this.rule()).strokeWidth(1)
+      }, (_row: string[], index: number) => String(index))
+    }.width('100%').borderRadius(5).clip(true)
   }
 
   @Builder
   private Block(block: MarkdownBlock) {
-    if (block.type === 'table') {
-      Column({ space: 8 }) {
-        ForEach(this.tableColumns(block.headers?.length ?? 1), (columns: number[]) => {
-          Column() {
-            this.TableRow(block.headers ?? [], columns, true)
-            ForEach(block.rows ?? [], (row: string[]) => {
-              this.TableRow(row, columns, false)
-              Divider().color(this.rule()).strokeWidth(1)
-            }, (_row: string[], index: number) => String(index))
-          }.width('100%').borderRadius(5).clip(true)
-        }, (columns: number[]) => columns.join('-'))
-      }.width('100%')
-    } else if (block.type === 'math') {
+    if (block.type === 'math') {
       DisplayFormula({ source: block.text, ink: this.ink(), surfaceColor: this.inset() })
     } else if (block.type === 'code') {
       Column({ space: 5 }) {
@@ -189,6 +181,12 @@ export struct ChatShareCard {
         .backgroundColor(this.dark ? '#172331' : '#F1F1F1')
     } else if (this.piece.kind === 'answer') {
       this.AnswerLabel(this.turns[this.piece.index])
+    } else if (this.piece.block && this.piece.table) {
+      this.Table(this.piece.block, this.piece.table)
+      if ((this.piece.omittedColumns ?? 0) > 0) {
+        Text('另有 ' + this.piece.omittedColumns + ' 列未显示')
+          .fontSize(11).fontColor(this.muted()).width('100%')
+      }
     } else if (this.piece.block) {
       this.Block(this.piece.block)
     } else if (this.piece.kind === 'tail') {
@@ -211,14 +209,15 @@ export struct ChatShareCard {
       Column({ space: 8 }) {
         this.Section()
       }.width('100%').alignItems(HorizontalAlign.Start)
-        .padding({ left: 23, right: 23, top: this.piece.kind === 'top' ? (this.title ? 18 : 4) :
+        .padding({ left: CHAT_SHARE_CONTENT_INSET, right: CHAT_SHARE_CONTENT_INSET, top: this.piece.kind === 'top' ? (this.title ? 18 : 4) :
             this.piece.kind === 'question' ? (this.piece.index === 0 ? 14 : 30) : 8,
           bottom: this.piece.kind === 'footer' ? 21 : this.piece.kind === 'question' ? 8 : 3 })
         .backgroundColor(this.dark ? '#0D1A28' : '#FDFDFD')
         .borderRadius({ topLeft: this.piece.kind === 'top' ? 14 : 0, topRight: this.piece.kind === 'top' ? 14 : 0,
           bottomLeft: this.piece.kind === 'footer' ? 14 : 0, bottomRight: this.piece.kind === 'footer' ? 14 : 0 })
-    }.width(this.cardWidth)
-      .padding({ left: 12, right: 12, top: this.piece.kind === 'top' ? 12 : 0, bottom: this.piece.kind === 'footer' ? 12 : 0 })
+    }.width(CHAT_SHARE_CARD_WIDTH)
+      .padding({ left: CHAT_SHARE_OUTER_INSET, right: CHAT_SHARE_OUTER_INSET,
+        top: this.piece.kind === 'top' ? 12 : 0, bottom: this.piece.kind === 'footer' ? 12 : 0 })
       .backgroundColor(this.dark ? '#06121F' : '#E9EEF2')
   }
 }

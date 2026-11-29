@@ -8,10 +8,11 @@ import { EditQuestionConfirmDialog } from './EditQuestionConfirmDialog'
 import { ActionButtonStyle, CompactActionStyle } from './ButtonStyles'
 import { ChatMessage } from '../models/ChatTypes'
 import { MarkdownBlock, MarkdownSpan, parseInlineMarkdown, parseLightMarkdown } from '../utils/markdown'
+import { fillTableWidth, tableColumnWidths, tableWidth } from '../utils/markdownTable'
 import { parseAssistantText } from '../utils/thinking'
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { common } from '@kit.AbilityKit'
-import { SelectionContainer, SelectionContainerAttribute, SelectionContainerController } from '@kit.ArkUI'
+import { LengthMetrics, SelectionContainer, SelectionContainerAttribute, SelectionContainerController } from '@kit.ArkUI'
 import { MessageSelectionPart, joinMessageSelection } from '../utils/messageSelection'
 import { formatPerfMetrics } from '../utils/generationText'
 
@@ -72,6 +73,8 @@ export struct MessageBubble {
   @Prop highlighted: boolean = false
   onRegenerate: () => void = () => {}
   @State private selectionSnapshot: string = ''
+  @State private tableViewportWidth: number = 0
+  private measuredTableWidths: WeakMap<MarkdownBlock, number[]> = new WeakMap()
   private answerSelection: Map<string, MessageSelectionPart> = new Map()
   private selectionController: SelectionContainerController | undefined = undefined
   @StorageLink('chatMouseInput') private mouseInput: boolean = false
@@ -426,39 +429,7 @@ export struct MessageBubble {
       .backgroundColor($r('app.color.quote_background'))
       .borderRadius(4)
     } else if (this.markdownBlock(blockIndex).type === 'table') {
-      Column({ space: 0 }) {
-        if (this.markdownBlock(blockIndex).headers !== undefined) {
-          Row() {
-            ForEach(this.markdownBlock(blockIndex).headers, (h: string, hi: number) => {
-              Column() {
-                this.MarkdownLine($r('app.color.text_title'), blockIndex, 0, hi, 'table')
-              }
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .layoutWeight(1)
-            }, (_h: string, hi: number) => `h-${blockIndex}-${hi}`)
-          }
-          .width('100%')
-          .backgroundColor($r('app.color.table_header'))
-        }
-        if (this.markdownBlock(blockIndex).rows !== undefined) {
-          ForEach(this.markdownBlock(blockIndex).rows, (row: string[], ri: number) => {
-            Row() {
-              ForEach(row, (cell: string, ci: number) => {
-                Column() {
-                  this.MarkdownLine($r('app.color.code_text'), blockIndex, ri + 1, ci, 'table')
-                }
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .layoutWeight(1)
-              }, (_cell: string, ci: number) => `c-${blockIndex}-${ri}-${ci}`)
-            }
-            .width('100%')
-            .backgroundColor(ri % 2 === 0 ? $r('app.color.card') : $r('app.color.chat_assistant'))
-          }, (_row: string[], ri: number) => `r-${blockIndex}-${ri}`)
-        }
-      }
-      .width('100%')
-      .borderRadius(6)
-      .clip(true)
+      this.MarkdownTable(blockIndex, this.chatTableWidths(blockIndex, this.tableViewportWidth))
     } else if (this.markdownBlock(blockIndex).type === 'horizontal-rule') {
       Divider()
         .strokeWidth(1)
@@ -497,6 +468,81 @@ export struct MessageBubble {
     } else {
       this.MarkdownLine($r('app.color.text_body'), blockIndex)
     }
+  }
+
+  private chatTableWidths(blockIndex: number, viewport: number): number[] {
+    const block = this.markdownBlock(blockIndex)
+    let widths = this.measuredTableWidths.get(block)
+    if (!widths) {
+      const context = this.getUIContext()
+      const measure = context.getMeasureUtils()
+      widths = tableColumnWidths(block, (text: string, _header: boolean): number => {
+        return parseInlineMarkdown(text, false).reduce((total: number, span: MarkdownSpan): number => {
+          return total + context.px2vp(measure.measureText({ textContent: span.text, fontSize: span.code ? 13 : 14,
+            fontFamily: span.code ? 'monospace' : 'HarmonyOS Sans', fontWeight: span.bold ? FontWeight.Bold : FontWeight.Normal,
+            fontStyle: span.italic ? FontStyle.Italic : FontStyle.Normal }))
+        }, 0)
+      }, 8, 44, 240)
+      this.measuredTableWidths.set(block, widths)
+    }
+    return fillTableWidth(widths, viewport)
+  }
+
+  @Builder
+  private MarkdownTable(blockIndex: number, widths: number[]) {
+    Column() {
+      Scroll() {
+        Column({ space: 0 }) {
+          if (this.markdownBlock(blockIndex).headers !== undefined) {
+            Row() {
+              ForEach(this.markdownBlock(blockIndex).headers, (h: string, hi: number) => {
+                Column() {
+                  this.MarkdownLine($r('app.color.text_title'), blockIndex, 0, hi, 'table')
+                }
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .width(widths[hi])
+              }, (_h: string, hi: number) => `h-${blockIndex}-${hi}`)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+            .backgroundColor($r('app.color.table_header'))
+            .border({ width: { bottom: 0.75 }, color: $r('app.color.divider') })
+          }
+          if (this.markdownBlock(blockIndex).rows !== undefined) {
+            ForEach(this.markdownBlock(blockIndex).rows, (row: string[], ri: number) => {
+              Row() {
+                ForEach(row, (cell: string, ci: number) => {
+                  Column() {
+                    this.MarkdownLine($r('app.color.code_text'), blockIndex, ri + 1, ci, 'table')
+                  }
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .width(widths[ci])
+                }, (_cell: string, ci: number) => `c-${blockIndex}-${ri}-${ci}`)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+              .backgroundColor(ri % 2 === 0 ? $r('app.color.card') : $r('app.color.chat_assistant'))
+              .border({ width: { bottom: ri + 1 < (this.markdownBlock(blockIndex).rows?.length ?? 0) ? 0.75 : 0 },
+                color: $r('app.color.divider') })
+            }, (_row: string[], ri: number) => `r-${blockIndex}-${ri}`)
+          }
+        }
+        .width(tableWidth(widths))
+      }
+      .width('100%')
+      .align(Alignment.TopStart)
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Auto)
+      .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(24) })
+      .onAreaChange((_oldArea: Area, area: Area) => {
+        const width = Number(area.width)
+        if (width > 0 && width !== this.tableViewportWidth) this.tableViewportWidth = width
+      })
+    }
+    .width('100%')
+    .border({ width: 1, color: $r('app.color.divider') })
+    .borderRadius(6)
+    .clip(true)
   }
 
   @Builder

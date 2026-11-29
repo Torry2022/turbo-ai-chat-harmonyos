@@ -95,6 +95,7 @@ struct Index {
   @State private topInset: number = 0
   @State private bottomInset: number = 0
   @State private keyboardVisible: boolean = false
+  @State private shareKeyboardTop: number = -1
   @State private chatInputExpanded: boolean = false
   @State private chatComposerHeight: number = 64
   @State private phoneHistoryOpen: boolean = false
@@ -108,10 +109,17 @@ struct Index {
   }
 
   private updateKeyboardVisibility(visible: boolean, info: window.KeyboardInfo): void {
-    if (this.keyboardVisible === visible) return
+    const sharing = this.shareReplyId > 0
+    const keyboardTop = sharing && visible && info.endRect.height > 0 ?
+      this.getUIContext().px2vp(info.endRect.top - (this.mainWindow?.getWindowProperties().windowRect.top ?? 0)) : -1
+    if (sharing ? this.shareKeyboardTop === keyboardTop : this.keyboardVisible === visible) return
+    const update = (): void => {
+      if (sharing) this.shareKeyboardTop = keyboardTop
+      else this.keyboardVisible = visible
+    }
     const config = info.config
     if (!info.animated || config === undefined) {
-      this.keyboardVisible = visible
+      update()
       return
     }
     const options: AnimateParam = { duration: config.duration ?? 0, curve: Curve.Linear }
@@ -124,7 +132,7 @@ struct Index {
       }
     }
     // Restore the tab-bar space in the same animation as the system's RESIZE avoidance.
-    this.getUIContext().animateTo(options, () => { this.keyboardVisible = visible })
+    this.getUIContext().animateTo(options, update)
   }
   private readonly onAvoidAreaChange = (event: window.AvoidAreaOptions): void => {
     if (event.type === window.AvoidAreaType.TYPE_SYSTEM) {
@@ -151,6 +159,10 @@ struct Index {
     }
     if (this.helpDialog.length > 0) {
       this.backHelpDialog()
+      return true
+    }
+    if (this.shareReplyId > 0 && this.shareKeyboardTop >= 0) {
+      this.getUIContext().getFocusController().clearFocus()
       return true
     }
     if (this.dismissShareDialog() || this.dismissModelDialog()) {
@@ -265,12 +277,17 @@ struct Index {
     const turns = collectChatShareTurns(this.viewModel.messages)
     if (!turns.some((turn: ChatShareTurn) => turn.id === replyId)) return
     this.shareTurns = turns
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE)
+    this.keyboardVisible = false
     this.shareReplyId = replyId
   }
 
   private dismissShareDialog(): boolean {
     if (this.shareReplyId === 0) return false
+    if (this.shareKeyboardTop >= 0) this.getUIContext().getFocusController().clearFocus()
     this.shareReplyId = 0
+    this.shareKeyboardTop = -1
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)
     this.shareTurns = []
     return true
   }
@@ -880,6 +897,7 @@ struct Index {
         ChatShareDialog({
           turns: this.shareTurns,
           initialId: this.shareReplyId,
+          keyboardTop: this.shareKeyboardTop,
           topInset: this.topInset + (this.desktopTitleVisible ? this.desktopTitleHeight : 0),
           bottomInset: this.bottomInset,
           onClose: () => { this.dismissShareDialog() }
