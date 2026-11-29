@@ -1963,6 +1963,58 @@ add('normal model loading records failures and detects changed files without rep
   model.source='imported';await lifecycle.loadModel(folder,model,model.configPath,4,16,{});
   assert.equal(lifecycle.sourceRepository(),undefined);assert.equal(lifecycle.sourceRevision(),undefined);
 });
+add('model loads use the slider thread limit and announce an existing adjustment once', async () => {
+  const { ChatViewModel } = load(path.join(ets, 'state/ChatViewModel.ets'));
+  const decision = load(path.join(ets, 'services/DecisionService.ets'));
+  const profile = { id: 'thread-fixture', name: 'Test', shortName: 'Test' };
+  const view = new ChatViewModel();
+  const feedback = [];
+  const calls = [];
+  const attempted = (category, threads) => {
+    calls.push([category, threads]);
+    return Promise.reject(new Error('test load finished'));
+  };
+  view.bindToast(message => feedback.push(message));
+  view.threadMax = 8;
+  view.updateThreadNum(12);
+  assert.equal(view.threadNum, 8);
+  assert.equal(view.clampInferenceThreads(0), 1);
+  assert.equal(view.clampInferenceThreads(8), 8);
+  assert.deepEqual(feedback, []);
+
+  view.modelCatalogService.findInstallItem = () => undefined;
+  view.modelLifecycleService.loadModel = (_dir, _model, _config, threads) => attempted('chat', threads);
+  view.modelLifecycleService.recordFailedLoad = async () => {};
+  view.refreshStats = () => {};
+  view.embedder.load = (_model, threads) => attempted('embedding', threads);
+  view.reranker.load = (_model, threads) => attempted('rerank', threads);
+  const loadDecision = decision.loadDecision;
+  decision.loadDecision = (_dir, _model, threads) => attempted('decision', threads);
+  const loadChat = async () => {
+    view.startModelLoad(false, false);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  try {
+    for (const [category, field, loadModel] of [
+      ['chat', 'threadNum', loadChat],
+      ['decision', 'decisionThreads', () => view.loadDecisionModel(profile)],
+      ['embedding', 'embeddingThreads', () => view.loadEmbeddingModel(profile)],
+      ['rerank', 'rerankThreads', () => view.loadRerankModel(profile)]
+    ]) {
+      view[field] = 12;
+      const priorNotices = feedback.length;
+      await loadModel();
+      assert.equal(view[field], 8, category);
+      assert.deepEqual(calls.at(-1), [category, 8]);
+      assert.deepEqual(feedback.slice(priorNotices), ['推理线程已从 12 调整为 8']);
+      await loadModel();
+      assert.equal(feedback.length, priorNotices + 1);
+      assert.deepEqual(calls.at(-1), [category, 8]);
+    }
+  } finally {
+    decision.loadDecision = loadDecision;
+  }
+});
 add('one execution permit covers all runtime owners and an old release cannot clear a new task', async () => {
   const {ModelExecutionService} = load(path.join(ets,'services/ModelExecutionService.ets'));
   for(const owner of ['chat','decision','rerank','title']) {

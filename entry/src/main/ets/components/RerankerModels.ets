@@ -37,14 +37,11 @@ export struct RerankerModels {
           Column({ space: 10 }) {
             Text(`推理线程：${this.viewModel.rerankThreads}`)
               .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
-            Slider({ value: this.viewModel.rerankThreads, min: 1, max: this.viewModel.threadMax, step: 1 })
-              .attributeModifier(new ParameterSliderStyle()).enabled(this.controlsEnabled() && !this.viewModel.busy && !this.viewModel.modelLoading)
-              .onChange((value: number, mode: SliderChangeMode) => {
-                this.viewModel.rerankThreads = Math.round(value)
-                if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                  this.viewModel.settingFeedback(this.viewModel.rerankRuntimeHint())
-                }
-              })
+            if (this.viewModel.threadMax > 1) {
+              Slider({ value: this.viewModel.rerankThreads, min: 1, max: this.viewModel.threadMax, step: 1 })
+                .attributeModifier(new ParameterSliderStyle()).enabled(this.controlsEnabled() && !this.viewModel.busy && !this.viewModel.modelLoading)
+                .onChange((value: number) => { this.viewModel.rerankThreads = this.viewModel.clampInferenceThreads(value) })
+            }
             Text(`单条输入上限：${this.viewModel.rerankMaxTokens} tokens`)
               .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
             Slider({ value: this.viewModel.rerankMaxTokens, min: 128, max: 8192, step: 128 })

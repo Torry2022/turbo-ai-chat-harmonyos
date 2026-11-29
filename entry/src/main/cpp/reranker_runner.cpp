@@ -21,7 +21,7 @@ const std::string suffix = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</thin
 
 void loadReranker(const std::string& configPath, int threads, int maxInputTokens) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (threads < 1 || threads > 16 || maxInputTokens < 128 || maxInputTokens > 8192)
+    if (threads < 1 || threads > MnnCpuThreadLimit() || maxInputTokens < 128 || maxInputTokens > 8192)
         throw std::runtime_error("Invalid reranker configuration");
     if (model) throw std::runtime_error("Release the loaded reranker first");
     auto candidate = std::make_unique<MNN::Transformer::Qwen3Reranker>(configPath);

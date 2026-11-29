@@ -11,7 +11,7 @@ constexpr size_t maxInputTokens = 512;
 }
 
 EmbeddingModel::EmbeddingModel(const std::string& configPath, int threads) : configPath_(configPath) {
-    if (threads < 1 || threads > 16) throw std::runtime_error("向量模型线程配置无效");
+    if (threads < 1 || threads > MnnCpuThreadLimit()) throw std::runtime_error("向量模型线程配置无效");
     model_.reset(MNN::Transformer::Embedding::createEmbedding(configPath, false));
     if (!model_) throw std::runtime_error("无法创建向量模型");
     if (!model_->set_config("{\"backend_type\":\"cpu\",\"thread_num\":" + std::to_string(threads) +

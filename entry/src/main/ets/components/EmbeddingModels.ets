@@ -37,14 +37,11 @@ export struct EmbeddingModels {
           Column({ space: 10 }) {
             Text(`推理线程：${this.viewModel.embeddingThreads}`)
               .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
-            Slider({ value: this.viewModel.embeddingThreads, min: 1, max: this.viewModel.threadMax, step: 1 })
-              .attributeModifier(new ParameterSliderStyle()).enabled(this.controlsEnabled() && !this.viewModel.busy && !this.viewModel.modelLoading)
-              .onChange((value: number, mode: SliderChangeMode) => {
-                this.viewModel.embeddingThreads = Math.round(value)
-                if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                  this.viewModel.settingFeedback(this.viewModel.embeddingRuntimeHint())
-                }
-              })
+            if (this.viewModel.threadMax > 1) {
+              Slider({ value: this.viewModel.embeddingThreads, min: 1, max: this.viewModel.threadMax, step: 1 })
+                .attributeModifier(new ParameterSliderStyle()).enabled(this.controlsEnabled() && !this.viewModel.busy && !this.viewModel.modelLoading)
+                .onChange((value: number) => { this.viewModel.embeddingThreads = this.viewModel.clampInferenceThreads(value) })
+            }
             if (this.viewModel.embeddingRuntimeHint().length > 0) {
               Text(this.viewModel.embeddingRuntimeHint())
                 .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')

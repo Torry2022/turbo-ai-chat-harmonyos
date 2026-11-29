@@ -81,7 +81,7 @@ console.log('PASS service capabilities use loaded models and runtime states with
   assert.equal(view.threadConfigHint(), '');
   view.threadNum = 6;
   view.runtimeConfigDirty = true;
-  assert.equal(view.threadConfigHint(), '当前使用 4 线程，重新加载后生效');
+  assert.equal(view.threadConfigHint(), '重新加载后生效');
   view.nativeService.modelThreadInfo = () => ({ chat: { requested: 6, actual: 6 } });
   view.runtimeConfigDirty = false;
   assert.equal(view.threadConfigHint(), '');

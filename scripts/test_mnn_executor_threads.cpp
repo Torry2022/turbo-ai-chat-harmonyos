@@ -44,6 +44,8 @@ int main(int argc, char**) {
     BackendConfig config;
     config.precision = BackendConfig::Precision_Low;
     config.memory = BackendConfig::Memory_Low;
+    const int limit = MnnCpuThreadLimit();
+    check(limit >= 1 && limit <= 16);
     snapshot("before initialization");
     if (argc > 1) {
         PrepareMnnCpuCapacity();
@@ -52,7 +54,8 @@ int main(int argc, char**) {
     snapshot("after capacity initialization");
     std::vector<std::shared_ptr<Executor>> retained;
     std::vector<int> widths{4, 6, 8, 2, 4, 16, 2, 8, 6, 4};
-    for (int width : widths) {
+    for (int& width : widths) {
+        width = std::min(width, limit);
         auto executor = Executor::newExecutor(MNN_FORWARD_CPU, config, width);
         execute(executor, width);
         retained.push_back(executor);
@@ -62,12 +65,16 @@ int main(int argc, char**) {
     first.get();
     retained.erase(retained.begin() + 1);
     execute(retained[0], widths[0]);
-    auto reloaded = Executor::newExecutor(MNN_FORWARD_CPU, config, 6);
-    execute(reloaded, 6);
+    const int reloadWidth = std::min(6, limit);
+    auto reloaded = Executor::newExecutor(MNN_FORWARD_CPU, config, reloadWidth);
+    execute(reloaded, reloadWidth);
     for (const auto& mode : {std::string("high"), std::string("low")}) {
         PrepareMnnCpuCapacity("{\"mllm\":{\"power\":\"normal\"},\"power\":\"" + mode + "\"}");
         config.power = mode == "high" ? BackendConfig::Power_High : BackendConfig::Power_Low;
-        for (int width : {4, 8, 2, 6}) execute(Executor::newExecutor(MNN_FORWARD_CPU, config, width), width);
+        for (int width : {4, 8, 2, 6}) {
+            width = std::min(width, limit);
+            execute(Executor::newExecutor(MNN_FORWARD_CPU, config, width), width);
+        }
     }
     snapshot("after independent runtimes and reload");
     std::cout << "PASS public Executor capacity, retained widths, operators and reload\n";

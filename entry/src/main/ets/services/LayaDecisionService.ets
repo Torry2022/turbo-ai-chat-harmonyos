@@ -26,7 +26,7 @@ export function isLayaLoaded(): boolean {
 }
 
 export async function loadLaya(filesDir: string, threads: number = 4): Promise<number | undefined> {
-  if (!Number.isInteger(threads) || threads < 1 || threads > 16) throw new Error('推理线程应为 1 至 16 的整数')
+  if (!Number.isInteger(threads) || threads < 1) throw new Error('推理线程应为正整数')
   if (isRerankerActive() || runtimeState !== 'idle') throw new Error('请等待当前模型任务结束')
   if (!isLayaReady(filesDir)) throw new Error('请先下载完整的决策模型')
   setRuntimeState('loading')

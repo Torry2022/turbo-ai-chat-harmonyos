@@ -459,14 +459,14 @@ bool ReadRgbaImage(
 }
 
 bool ReadThreadCount(napi_env env, napi_value* args, size_t argc, size_t index, int32_t& threads) {
-    threads = 4;
+    threads = std::min(4, MnnCpuThreadLimit());
     if (index >= argc) return true;
     napi_valuetype type;
     if (napi_typeof(env, args[index], &type) == napi_ok && type == napi_undefined) return true;
     double value = 0;
     if (napi_get_value_double(env, args[index], &value) != napi_ok || !std::isfinite(value) ||
-        value < 1 || value > 16 || std::floor(value) != value) {
-        napi_throw_range_error(env, nullptr, "Inference threads must be an integer from 1 to 16");
+        value < 1 || value > MnnCpuThreadLimit() || std::floor(value) != value) {
+        napi_throw_range_error(env, nullptr, "Inference thread count is outside the device limit");
         return false;
     }
     threads = static_cast<int32_t>(value);
@@ -1256,8 +1256,7 @@ napi_value RerankerCancel(napi_env env, napi_callback_info) {
 napi_value ModelThreadInfo(napi_env env, napi_callback_info) {
     // Cached under each model's lifecycle lock when loading finishes. Sampling
     // must not wait for an active generation or create another CPU backend.
-    const long logicalCpus = sysconf(_SC_NPROCESSORS_CONF);
-    const int maximum = static_cast<int>(std::clamp(logicalCpus, 1L, 16L));
+    const int maximum = MnnCpuThreadLimit();
     const std::string json = "{\"runtimeLibrarySha256\":\"" MNN_LIBRARY_SHA256 "\",\"maxThreads\":" + std::to_string(maximum) + ",\"chat\":{\"requested\":" + std::to_string(g_runner.requestedThreads()) +
         ",\"actual\":" + std::to_string(g_runner.actualCpuThreads()) +
         "},\"rerank\":{\"requested\":" + std::to_string(rerankerRequestedThreads()) +

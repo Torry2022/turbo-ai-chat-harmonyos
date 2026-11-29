@@ -16,7 +16,7 @@ struct Work {
     napi_async_work work = nullptr;
     napi_deferred deferred = nullptr;
     Operation operation;
-    int threads = 4;
+    int threads = std::min(4, MnnCpuThreadLimit());
     std::string config, output, error;
     H2o::Question question;
     H2o::Image image;
@@ -122,8 +122,8 @@ napi_value load(napi_env env, napi_callback_info info) {
             if (type != napi_undefined) {
                 double threads = 0;
                 if (napi_get_value_double(env, args[1], &threads) != napi_ok ||
-                    !std::isfinite(threads) || threads < 1 || threads > 16 || std::floor(threads) != threads)
-                    throw std::invalid_argument("H2O threads must be an integer from 1 to 16");
+                    !std::isfinite(threads) || threads < 1 || threads > MnnCpuThreadLimit() || std::floor(threads) != threads)
+                    throw std::invalid_argument("H2O thread count is outside the device limit");
                 work->threads = static_cast<int>(threads);
             }
         }

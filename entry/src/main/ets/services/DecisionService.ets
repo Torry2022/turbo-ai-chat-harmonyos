@@ -36,17 +36,20 @@ export async function loadDecision(filesDir: string, model: ModelProfile, reques
   update('loading')
   let release: (() => void) | undefined
   try {
-    await new NativeInferenceService().cancelTitleGeneration()
+    const native = new NativeInferenceService()
+    await native.cancelTitleGeneration()
     release = ModelExecutionService.acquire('decision')
     let actualThreads: number | undefined
-    if (model.id === LAYA_MODEL_ID) actualThreads = await loadLaya(filesDir, requestedThreads ?? 4)
-    else {
+    if (model.id === LAYA_MODEL_ID) {
+      actualThreads = await loadLaya(filesDir, requestedThreads ?? Math.min(4, native.modelThreadInfo().maxThreads))
+    } else {
       await new ModelDirectoryPreflightService().requireCompatible(model.configPath ?? '', true, [], false)
       const configPath = model.configPath ?? ''
       const config = JSON.parse((await fs.readText(configPath)).replace(/^\uFEFF/, '')) as DecisionThreadConfig
-      const threads = requestedThreads ?? config.thread_num ?? 4
-      if (!Number.isInteger(threads) || threads < 1 || threads > 16)
-        throw new Error('决策模型 thread_num 应为 1 至 16 的整数')
+      const configuredThreads = requestedThreads ?? config.thread_num ?? 4
+      if (!Number.isInteger(configuredThreads) || configuredThreads < 1)
+        throw new Error('决策模型 thread_num 应为正整数')
+      const threads = requestedThreads ?? Math.min(configuredThreads, native.modelThreadInfo().maxThreads)
       const receipt: string = await entry.h2oLoadAsync(configPath, threads)
       console.info(`[ModelThreads] H2O requested=${threads} receipt=${receipt}`)
       actualThreads = (JSON.parse(receipt) as DecisionLoadReceipt).cpu_threads

@@ -415,13 +415,13 @@ export class ChatViewModel {
     }
     this.setDiagnosticLogging(false, false)
     this.threadMax = this.nativeService.modelThreadInfo().maxThreads
-    this.threadNum = Math.min(this.threadNum, this.threadMax)
-    this.rerankThreads = Math.min(this.rerankThreads, this.threadMax)
-    this.decisionThreads = Math.min(this.decisionThreads, this.threadMax)
+    this.threadNum = this.clampInferenceThreads(this.threadNum)
+    this.rerankThreads = this.clampInferenceThreads(this.rerankThreads)
+    this.decisionThreads = this.clampInferenceThreads(this.decisionThreads)
     this.context = context
     this.filesDir = context.filesDir
     this.loadSpecializedModelOrder()
-    this.embeddingThreads = Math.min(this.embeddingThreads, this.threadMax)
+    this.embeddingThreads = this.clampInferenceThreads(this.embeddingThreads)
     this.initializeEmbeddingProfiles().catch((error: Error) => {
       this.embeddingMessage = error.message; this.notify()
     })
@@ -748,6 +748,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.busy = true
     this.embeddingLoading = true
     this.modelLoadTarget = 'embedding'
+    this.embeddingThreads = this.threadsForModelLoad(this.embeddingThreads)
     this.showModelLoadDialog = true
     this.modelLoadMessage = `正在加载 ${model.shortName}，请保持应用在前台。`
     this.embeddingMessage = '正在加载向量模型...'
@@ -869,6 +870,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.busy = true
     this.rerankLoading = true
     this.modelLoadTarget = 'rerank'
+    this.rerankThreads = this.threadsForModelLoad(this.rerankThreads)
     this.showModelLoadDialog = true
     this.modelLoadMessage = `正在加载 ${model.shortName}，请保持应用在前台。`
     this.rerankMessage = '正在加载重排模型...'
@@ -982,8 +984,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
 
   decisionRuntimeHint(): string {
     if (!isDecisionLoaded()) return '下次加载时使用此配置'
-    return this.decisionRuntimeChanged() ? `当前使用 ${this.decisionLoadedThreads} 线程，重新加载后生效` :
-      ''
+    return this.decisionRuntimeChanged() ? '重新加载后生效' : ''
   }
 
   rerankRuntimeChanged(): boolean {
@@ -993,9 +994,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
 
   rerankRuntimeHint(): string {
     if (this.reranker.loadedId.length === 0) return '下次加载时使用此配置'
-    return this.rerankRuntimeChanged() ?
-      `当前使用 ${this.rerankLoadedThreads} 线程，输入上限 ${this.rerankLoadedTokens} tokens，重新加载后生效` :
-      ''
+    return this.rerankRuntimeChanged() ? '重新加载后生效' : ''
   }
 
   async reloadDecisionModel(): Promise<void> {
@@ -1033,8 +1032,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
 
   threadConfigHint(): string {
     if (!this.loaded) return '下次加载时使用此配置'
-    const actual = this.nativeService.modelThreadInfo().chat.actual
-    return this.runtimeConfigDirty ? `当前使用 ${actual} 线程，重新加载后生效` : ''
+    return this.runtimeConfigDirty ? '重新加载后生效' : ''
   }
 
   startupModelName(): string {
@@ -1490,15 +1488,26 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     }
   }
 
+  clampInferenceThreads(value: number): number {
+    return Number.isFinite(value) ? Math.max(1, Math.min(this.threadMax, Math.round(value))) : 1
+  }
+
+  private threadsForModelLoad(value: number): number {
+    const threads = this.clampInferenceThreads(value)
+    if (Number.isFinite(value) && value > this.threadMax) {
+      this.toastCallback(`推理线程已从 ${value} 调整为 ${threads}`)
+    }
+    return threads
+  }
+
   updateThreadNum(value: number): void {
-    const nextThreadNum = Math.max(1, Math.min(this.threadMax, Math.round(value)))
+    const nextThreadNum = this.clampInferenceThreads(value)
     if (this.threadNum === nextThreadNum) {
       return
     }
     this.threadNum = nextThreadNum
     this.runtimeConfigDirty = this.loaded && (this.modelPath !== this.loadedModelPath ||
       this.threadNum !== this.nativeService.modelThreadInfo().chat.actual)
-    this.setStatus(this.loaded ? '运行配置已修改，重新加载后生效。' : '运行配置已修改，下次加载时生效。', 'neutral')
     this.notify()
   }
 
@@ -2581,6 +2590,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     if (this.busy || this.modelLoading || this.reranker.busy || this.decisionImporting || isDecisionLoaded()) return
     this.busy = true
     this.modelLoadTarget = 'decision'
+    this.decisionThreads = this.threadsForModelLoad(this.decisionThreads)
     this.showModelLoadDialog = true
     this.modelLoadMessage = `正在加载 ${model.shortName} 决策模型，请保持应用在前台。`
     this.setStatus(`正在加载 ${model.shortName}...`, 'neutral')
@@ -3048,6 +3058,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.busy = true
     this.modelLoading = true
     this.modelLoadTarget = 'chat'
+    this.threadNum = this.threadsForModelLoad(this.threadNum)
     this.showModelLoadDialog = showProgressDialog
     this.setStatus(`正在加载 ${this.currentModel().shortName}...`, 'neutral')
     this.modelLoadMessage = '正在加载模型权重，请保持应用在前台。'

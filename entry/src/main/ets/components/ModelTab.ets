@@ -597,15 +597,12 @@ export struct ModelTab {
         Column({ space: 10 }) {
           Text(`推理线程：${this.viewModel.decisionThreads}`)
             .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
-          Slider({ value: this.viewModel.decisionThreads, min: 1, max: this.viewModel.threadMax, step: 1 })
-            .attributeModifier(new ParameterSliderStyle())
-            .enabled(this.controlsEnabled() && this.viewModel.decisionRuntimeState !== 'running' && this.viewModel.decisionRuntimeState !== 'loading' && this.viewModel.decisionRuntimeState !== 'releasing')
-            .onChange((value: number, mode: SliderChangeMode) => {
-              this.viewModel.decisionThreads = Math.round(value)
-              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                this.viewModel.settingFeedback(this.viewModel.decisionRuntimeHint())
-              }
-            })
+          if (this.viewModel.threadMax > 1) {
+            Slider({ value: this.viewModel.decisionThreads, min: 1, max: this.viewModel.threadMax, step: 1 })
+              .attributeModifier(new ParameterSliderStyle())
+              .enabled(this.controlsEnabled() && this.viewModel.decisionRuntimeState !== 'running' && this.viewModel.decisionRuntimeState !== 'loading' && this.viewModel.decisionRuntimeState !== 'releasing')
+              .onChange((value: number) => { this.viewModel.decisionThreads = this.viewModel.clampInferenceThreads(value) })
+          }
           if (this.viewModel.decisionRuntimeHint().length > 0) {
             Text(this.viewModel.decisionRuntimeHint())
               .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
@@ -958,15 +955,12 @@ export struct ModelTab {
                 .fontColor($r('app.color.text_body'))
             }
             .width('100%')
-            Slider({ value: this.viewModel.threadNum, min: 1, max: this.viewModel.threadMax, step: 1 })
-              .attributeModifier(new ParameterSliderStyle())
-              .enabled(this.controlsEnabled())
-              .onChange((value: number, _mode: SliderChangeMode) => {
-                this.viewModel.updateThreadNum(value)
-                if (_mode === SliderChangeMode.End || _mode === SliderChangeMode.Click) {
-                  this.viewModel.settingFeedback(this.viewModel.threadConfigHint())
-                }
-              })
+            if (this.viewModel.threadMax > 1) {
+              Slider({ value: this.viewModel.threadNum, min: 1, max: this.viewModel.threadMax, step: 1 })
+                .attributeModifier(new ParameterSliderStyle())
+                .enabled(this.controlsEnabled())
+                .onChange((value: number) => this.viewModel.updateThreadNum(value))
+            }
           }
           .width('100%')
           if (!this.viewModel.loaded || this.viewModel.runtimeConfigDirty) {
