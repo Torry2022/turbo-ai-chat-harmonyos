@@ -7,9 +7,9 @@ export interface DownloadTaskPoint {
   y: number
 }
 
-export function downloadTaskDockX(width: number, right: boolean): number {
-  return right ? Math.max(0, width - DOWNLOAD_TASK_BUTTON_SIZE - DOWNLOAD_TASK_BUTTON_MARGIN) :
-    DOWNLOAD_TASK_BUTTON_MARGIN
+export function downloadTaskDockX(width: number, right: boolean, leftInset: number): number {
+  return right ? Math.max(leftInset, width - DOWNLOAD_TASK_BUTTON_SIZE - DOWNLOAD_TASK_BUTTON_MARGIN) :
+    leftInset + DOWNLOAD_TASK_BUTTON_MARGIN
 }
 
 export function clampDownloadTaskTop(top: number, height: number, topInset: number, bottomInset: number): number {
@@ -23,6 +23,7 @@ export struct DownloadTaskButton {
   @ObjectLink viewModel: ChatViewModel
   @Prop availableWidth: number = 0
   @Prop availableHeight: number = 0
+  @Prop leftInset: number = 0
   @Prop topInset: number = 0
   @Prop bottomInset: number = 0
   @Link dockRight: boolean
@@ -36,7 +37,7 @@ export struct DownloadTaskButton {
   private dragStartY: number = 0
 
   private dockX(): number {
-    return downloadTaskDockX(this.availableWidth, this.dockRight)
+    return downloadTaskDockX(this.availableWidth, this.dockRight, this.leftInset)
   }
 
   private clampY(top: number): number {
@@ -50,7 +51,7 @@ export struct DownloadTaskButton {
   private settleDrag(): void {
     if (!this.dragging) return
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => {
-      this.dockRight = this.dragX + DOWNLOAD_TASK_BUTTON_SIZE / 2 >= this.availableWidth / 2
+      this.dockRight = this.dragX + DOWNLOAD_TASK_BUTTON_SIZE / 2 >= (this.leftInset + this.availableWidth) / 2
       this.dockTop = this.dragY
       this.dragging = false
     })
@@ -78,7 +79,6 @@ export struct DownloadTaskButton {
       Stack({ alignContent: Alignment.Center }) {
         Circle().width(DOWNLOAD_TASK_BUTTON_SIZE).height(DOWNLOAD_TASK_BUTTON_SIZE)
           .fill(this.pressed ? $r('app.color.selected_background') : $r('app.color.card'))
-          .shadow(ShadowStyle.OUTER_DEFAULT_SM)
           .opacity(0.95)
         Progress({ value: this.viewModel.builtinModelInstallProgress, total: 100, type: ProgressType.Ring })
           .width(DOWNLOAD_TASK_BUTTON_SIZE).height(DOWNLOAD_TASK_BUTTON_SIZE)
@@ -102,12 +102,14 @@ export struct DownloadTaskButton {
             .fillColor(this.downloadAccentColor())
             .translate({ y: -1.5 })
         }
-      }.width('100%').height('100%').accessibilityLevel('no-hide-descendants')
+      }.width('100%').height('100%').borderRadius(DOWNLOAD_TASK_BUTTON_SIZE / 2).clip(true)
+        .accessibilityLevel('no-hide-descendants')
     }
     .width(DOWNLOAD_TASK_BUTTON_SIZE).height(DOWNLOAD_TASK_BUTTON_SIZE).padding(0)
     .position({ x: this.dragging ? this.dragX : this.dockX(), y: this.dragging ? this.dragY : this.dockY() })
     .backgroundColor(Color.Transparent)
     .borderRadius(DOWNLOAD_TASK_BUTTON_SIZE / 2)
+    .shadow({ radius: 8, color: '#22000000', offsetY: 2 })
     .scale({ x: this.pressed ? 0.94 : 1, y: this.pressed ? 0.94 : 1 })
     .hoverEffect(HoverEffect.Auto)
     .id('model-download-task')
@@ -131,8 +133,8 @@ export struct DownloadTaskButton {
       })
       .onActionUpdate((event: GestureEvent) => {
         if (!this.dragging) return
-        this.dragX = Math.min(Math.max(0, this.availableWidth - DOWNLOAD_TASK_BUTTON_SIZE),
-          Math.max(0, this.dragStartX + event.offsetX))
+        this.dragX = Math.min(Math.max(this.leftInset, this.availableWidth - DOWNLOAD_TASK_BUTTON_SIZE),
+          Math.max(this.leftInset, this.dragStartX + event.offsetX))
         this.dragY = this.clampY(this.dragStartY + event.offsetY)
       })
       .onActionEnd(() => this.settleDrag())

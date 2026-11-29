@@ -314,7 +314,7 @@ struct Index {
       if (rect.size.width <= 0 || rect.size.height <= 0) throw new Error('下载窗口尚未完成布局')
       const size = DOWNLOAD_TASK_BUTTON_SIZE / 2
       const dock: DownloadTaskPoint = {
-        x: context.vp2px(downloadTaskDockX(this.windowWidth, this.downloadDockRight) + size),
+        x: context.vp2px(downloadTaskDockX(this.windowWidth, this.downloadDockRight, this.sideNavigationWidth()) + size),
         y: context.vp2px(clampDownloadTaskTop(this.downloadDockTop >= 0 ? this.downloadDockTop : this.windowHeight,
           this.windowHeight, this.topInset, this.downloadTaskDockBottomInset()) + size)
       }
@@ -497,9 +497,12 @@ struct Index {
     }
   }
 
+  private sideNavigationWidth(): number {
+    return this.windowWidth >= 840 ? 160 : this.windowWidth >= 600 ? 88 : 0
+  }
+
   private pageContentWidth(): number {
-    const navigationWidth = this.windowWidth >= 840 ? 160 : this.windowWidth >= 600 ? 88 : 0
-    return Math.max(1, Math.min(1280, this.windowWidth - navigationWidth - 2 * this.pagePadding()))
+    return Math.max(1, Math.min(1280, this.windowWidth - this.sideNavigationWidth() - 2 * this.pagePadding()))
   }
 
   private pagePadding(): number {
@@ -695,7 +698,7 @@ struct Index {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.windowWidth >= 600) {
         Column()
-          .width(this.windowWidth >= 840 ? 160 : 88)
+          .width(this.sideNavigationWidth())
           .height('100%')
           .backgroundColor($r('app.color.sidebar_background'))
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
@@ -764,7 +767,7 @@ struct Index {
               this.changeTab(index)
             }
           })
-          .width(this.windowWidth >= 840 ? 160 : this.windowWidth >= 600 ? 88 : '100%')
+          .width(this.windowWidth >= 600 ? this.sideNavigationWidth() : '100%')
           .height(this.windowWidth >= 600 ? '100%' : this.mobileNavigationHeight())
           .zIndex(this.windowWidth < 600 ? 11 : 0)
           .flexShrink(0)
@@ -839,6 +842,7 @@ struct Index {
           viewModel: this.viewModel,
           availableWidth: this.windowWidth,
           availableHeight: this.windowHeight,
+          leftInset: this.sideNavigationWidth(),
           topInset: this.topInset,
           bottomInset: this.downloadTaskDockBottomInset(),
           dockRight: this.$downloadDockRight,
