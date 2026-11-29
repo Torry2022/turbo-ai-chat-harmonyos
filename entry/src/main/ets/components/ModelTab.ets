@@ -590,7 +590,7 @@ export struct ModelTab {
         })
       })
       if (!(this.decisionRuntimeOverride ?? this.usesWideLayout)) {
-        Text(this.viewModel.decisionRuntimeChanged() ? '重新加载后生效' : '推理线程')
+        Text(`设置模型判断时使用的线程数。${this.viewModel.decisionRuntimeChanged() ? '重新加载后生效。' : ''}`)
           .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
       } else {
         Column({ space: 10 }) {
@@ -923,7 +923,7 @@ export struct ModelTab {
         })
       })
       if (!(this.chatRuntimeOverride ?? this.usesWideLayout)) {
-        Text(this.viewModel.loaded && this.viewModel.runtimeConfigDirty ? '重新加载后生效' : '配置文件路径与推理线程')
+        Text(`指定模型配置文件和推理线程数。${this.viewModel.loaded && this.viewModel.runtimeConfigDirty ? '重新加载后生效。' : ''}`)
           .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
       } else {
         Column({ space: 10 }) {
@@ -1288,7 +1288,7 @@ export struct ModelTab {
             Column() {
               EmbeddingModels({
                 viewModel: this.viewModel, renderVersion: this.renderVersion, settings: true,
-                runtimeExpanded: (this.embeddingRuntimeOverride ?? this.viewModel.embeddingProfiles.length > 0),
+                runtimeExpanded: this.embeddingRuntimeOverride ?? (this.usesWideLayout || this.viewModel.embeddingProfiles.length > 0),
                 onRuntimeExpandedChange: (expanded: boolean): void => { this.embeddingRuntimeOverride = expanded }
               })
             }.width('100%').padding(12).backgroundColor($r('app.color.inset')).borderRadius($r('app.float.card_radius'))
@@ -1296,7 +1296,7 @@ export struct ModelTab {
             Column() {
               RerankerModels({
                 viewModel: this.viewModel, renderVersion: this.renderVersion, settings: true,
-                runtimeExpanded: (this.rerankRuntimeOverride ?? this.viewModel.rerankProfiles.length > 0),
+                runtimeExpanded: this.rerankRuntimeOverride ?? (this.usesWideLayout || this.viewModel.rerankProfiles.length > 0),
                 onRuntimeExpandedChange: (expanded: boolean): void => { this.rerankRuntimeOverride = expanded }
               })
             }.width('100%').padding(12).backgroundColor($r('app.color.inset')).borderRadius($r('app.float.card_radius'))

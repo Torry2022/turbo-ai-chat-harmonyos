@@ -32,7 +32,7 @@ export struct RerankerModels {
           })
         })
         if (!this.runtimeExpanded) {
-          Text(this.viewModel.rerankRuntimeChanged() ? '重新加载后生效' : '推理线程与单条输入上限')
+          Text(`调整重排线程数和输入长度限制。${this.viewModel.rerankRuntimeChanged() ? '重新加载后生效。' : ''}`)
             .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
         } else {
           Column({ space: 10 }) {
@@ -63,7 +63,7 @@ export struct RerankerModels {
                 .width('100%').enabled(this.controlsEnabled() && !this.viewModel.busy && !this.viewModel.modelLoading)
                 .onClick(() => this.viewModel.reloadRerankModel())
             }
-            Text('输入上限包含问题、候选文本和模型模板。超长请求会报错，不会自动截断。')
+            Text('问题、候选文本和模板合计超过上限时，整次请求会被退回。')
               .fontSize(12).lineHeight(18).fontColor($r('app.color.text_hint')).width('100%')
           }.width('100%').transition(TransitionEffect.OPACITY)
         }

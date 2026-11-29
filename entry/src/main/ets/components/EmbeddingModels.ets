@@ -32,7 +32,7 @@ export struct EmbeddingModels {
           })
         })
         if (!this.runtimeExpanded) {
-          Text(this.viewModel.embeddingRuntimeChanged() ? '重新加载后生效' : '推理线程')
+          Text(`设置生成文本向量的线程数。${this.viewModel.embeddingRuntimeChanged() ? '重新加载后生效。' : ''}`)
             .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
         } else {
           Column({ space: 10 }) {
