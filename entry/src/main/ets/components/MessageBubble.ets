@@ -536,6 +536,9 @@ export struct MessageBubble {
           }
         }
         .width(tableWidth(widths))
+        .border({ width: 1, color: $r('app.color.divider') })
+        .borderRadius(6)
+        .clip(true)
       }
       .width('100%')
       .align(Alignment.TopStart)
@@ -549,8 +552,6 @@ export struct MessageBubble {
       })
     }
     .width('100%')
-    .border({ width: 1, color: $r('app.color.divider') })
-    .borderRadius(6)
     .clip(true)
   }
 
