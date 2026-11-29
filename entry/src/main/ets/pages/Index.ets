@@ -66,6 +66,11 @@ struct Index {
   @State private dialogExitBlocking: boolean = false
   @State private stateVersion: number = 0
   @State private modelCardDragging: boolean = false
+  @State private generationExpanded: boolean = false
+  @State private chatRuntimeOverride: boolean | undefined = undefined
+  @State private decisionRuntimeOverride: boolean | undefined = undefined
+  @State private embeddingRuntimeOverride: boolean | undefined = undefined
+  @State private rerankRuntimeOverride: boolean | undefined = undefined
   @State private downloadDockRight: boolean = true
   @State private downloadDockTop: number = -1
   @State private downloadTaskMotion: DownloadTaskMotionState | undefined = undefined
@@ -586,6 +591,11 @@ struct Index {
   @Builder
   private ModelsPage() {
     ModelTab({
+      generationExpanded: this.$generationExpanded,
+      chatRuntimeOverride: this.$chatRuntimeOverride,
+      decisionRuntimeOverride: this.$decisionRuntimeOverride,
+      embeddingRuntimeOverride: this.$embeddingRuntimeOverride,
+      rerankRuntimeOverride: this.$rerankRuntimeOverride,
       active: this.appInForeground && this.activeTab === 1,
       onContentScroll: (yOffset: number): void => {
         this.handleLongPageScroll(yOffset)

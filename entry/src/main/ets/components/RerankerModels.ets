@@ -9,7 +9,8 @@ export struct RerankerModels {
   @Prop renderVersion: number = 0
   @Prop settings: boolean = false
   onDragStateChange: (dragging: boolean) => void = (_dragging: boolean) => {}
-  @State private runtimeExpanded: boolean = false
+  @Prop runtimeExpanded: boolean = false
+  onRuntimeExpandedChange: (expanded: boolean) => void = (_expanded: boolean) => {}
 
   private controlsEnabled(): boolean {
     return !this.viewModel.rerankLoading && !this.viewModel.reranker.busy && !this.viewModel.rerankImporting
@@ -26,14 +27,13 @@ export struct RerankerModels {
             .fontSize(12).fontColor($r('app.color.button_action_text'))
         }.width('100%').onClick(() => {
           this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
-            this.runtimeExpanded = !this.runtimeExpanded
+            this.onRuntimeExpandedChange(!this.runtimeExpanded)
           })
         })
-        if (this.viewModel.rerankRuntimeHint().length > 0) {
-          Text(this.viewModel.rerankRuntimeHint())
+        if (!this.runtimeExpanded) {
+          Text(this.viewModel.rerankRuntimeChanged() ? '重新加载后生效' : '推理线程与单条输入上限')
             .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
-        }
-        if (this.runtimeExpanded) {
+        } else {
           Column({ space: 10 }) {
             Text(`推理线程：${this.viewModel.rerankThreads}`)
               .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
@@ -55,6 +55,10 @@ export struct RerankerModels {
                   this.viewModel.settingFeedback(this.viewModel.rerankRuntimeHint())
                 }
               })
+            if (this.viewModel.rerankRuntimeHint().length > 0) {
+              Text(this.viewModel.rerankRuntimeHint())
+                .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
+            }
             if (this.viewModel.rerankRuntimeChanged()) {
               Button('重新加载')
                 .attributeModifier(new ActionButtonStyle($r('app.color.button_primary_background'), $r('app.color.button_primary_text')))

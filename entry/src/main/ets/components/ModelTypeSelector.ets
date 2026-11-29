@@ -1,5 +1,7 @@
 export type ModelType = 'chat' | 'decision' | 'rerank' | 'embedding'
 
+const MODEL_TYPE_SELECTOR_HEIGHT: number = 36
+
 @Component
 export struct ModelTypeSelector {
   @Prop selected: ModelType = 'chat'
@@ -24,7 +26,7 @@ export struct ModelTypeSelector {
   @Builder
   private Segment(title: string, type: ModelType) {
     Button(title)
-      .height(40)
+      .height(MODEL_TYPE_SELECTOR_HEIGHT)
       .layoutWeight(1)
       .fontSize(14)
       .fontWeight(this.selected === type ? 600 : FontWeight.Medium)
@@ -53,8 +55,6 @@ export struct ModelTypeSelector {
         }
       }
       .width('100%')
-      Divider().color($r('app.color.divider')).opacity(0.6)
-        .hitTestBehavior(HitTestMode.None)
       Column()
         .width(this.indicatorWidth())
         .height(2.5)
@@ -64,7 +64,7 @@ export struct ModelTypeSelector {
         .animation({ duration: 180, curve: Curve.EaseOut })
         .hitTestBehavior(HitTestMode.None)
     }
-    .height(40)
+    .height(MODEL_TYPE_SELECTOR_HEIGHT)
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       this.contentWidth = Number(newArea.width)
     })

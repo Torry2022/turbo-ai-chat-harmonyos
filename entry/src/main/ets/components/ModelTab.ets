@@ -23,6 +23,8 @@ import { ModelType, ModelTypeSelector } from './ModelTypeSelector'
 import { SortableModelList } from './SortableModelList'
 import { DOWNLOAD_TASK_BUTTON_MARGIN, DOWNLOAD_TASK_BUTTON_SIZE } from './DownloadTaskButton'
 
+const WIDE_MODEL_PAGE_WIDTH: number = 800
+
 @Component
 export struct ModelTab {
   private scroller: Scroller = new Scroller()
@@ -51,9 +53,11 @@ export struct ModelTab {
   @State sliderFrequencyPenalty: number = DEFAULT_FREQUENCY_PENALTY
   @State sliderPresencePenalty: number = DEFAULT_PRESENCE_PENALTY
   @State sliderPenaltyWindow: number = DEFAULT_PENALTY_WINDOW
-  @State generationExpanded: boolean = false
-  @State runtimeExpanded: boolean = false
-  @State decisionRuntimeExpanded: boolean = false
+  @Link generationExpanded: boolean
+  @Link chatRuntimeOverride: boolean | undefined
+  @Link decisionRuntimeOverride: boolean | undefined
+  @Link embeddingRuntimeOverride: boolean | undefined
+  @Link rerankRuntimeOverride: boolean | undefined
   @State importedConfigExpanded: boolean = false
   @State visibleModelProfiles: ModelProfile[] = []
   @State draggingModelId: string = ''
@@ -61,6 +65,7 @@ export struct ModelTab {
   @State dragOffsetY: number = 0
   @State dragTargetIndex: number = -1
   @State private contentWidth: number = 0
+  @State private usesWideLayout: boolean = false
   private dragFrames: ModelDragFrame[] = []
   private readonly modelCardGap: number = 8
   private dragStartIndex: number = -1
@@ -555,18 +560,17 @@ export struct ModelTab {
       Row() {
         Text('运行配置').fontSize(16).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_title')).layoutWeight(1)
-        Text(this.decisionRuntimeExpanded ? '收起 ▲' : '展开 ▼')
+        Text((this.decisionRuntimeOverride ?? this.usesWideLayout) ? '收起 ▲' : '展开 ▼')
           .fontSize(12).fontColor($r('app.color.button_action_text'))
       }.width('100%').onClick(() => {
         this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
-          this.decisionRuntimeExpanded = !this.decisionRuntimeExpanded
+          this.decisionRuntimeOverride = !(this.decisionRuntimeOverride ?? this.usesWideLayout)
         })
       })
-      if (this.viewModel.decisionRuntimeHint().length > 0) {
-        Text(this.viewModel.decisionRuntimeHint())
+      if (!(this.decisionRuntimeOverride ?? this.usesWideLayout)) {
+        Text(this.viewModel.decisionRuntimeChanged() ? '重新加载后生效' : '推理线程')
           .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
-      }
-      if (this.decisionRuntimeExpanded) {
+      } else {
         Column({ space: 10 }) {
           Text(`推理线程：${this.viewModel.decisionThreads}`)
             .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
@@ -579,6 +583,10 @@ export struct ModelTab {
                 this.viewModel.settingFeedback(this.viewModel.decisionRuntimeHint())
               }
             })
+          if (this.viewModel.decisionRuntimeHint().length > 0) {
+            Text(this.viewModel.decisionRuntimeHint())
+              .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
+          }
           if (this.viewModel.decisionRuntimeChanged()) {
             Button('重新加载')
               .attributeModifier(new ActionButtonStyle($r('app.color.button_primary_background'), $r('app.color.button_primary_text')))
@@ -884,7 +892,7 @@ export struct ModelTab {
           .fontColor($r('app.color.text_title'))
           .layoutWeight(1)
         Row({ space: 4 }) {
-          Text(this.runtimeExpanded ? '收起 ▲' : '展开 ▼')
+          Text((this.chatRuntimeOverride ?? this.usesWideLayout) ? '收起 ▲' : '展开 ▼')
             .fontSize(12)
             .fontColor($r('app.color.button_action_text'))
         }
@@ -892,61 +900,56 @@ export struct ModelTab {
       .width('100%')
       .onClick(() => {
         this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
-          this.runtimeExpanded = !this.runtimeExpanded
+          this.chatRuntimeOverride = !(this.chatRuntimeOverride ?? this.usesWideLayout)
         })
       })
-      Text('可修改模型文件路径和 CPU 推理线程数')
-        .fontSize(11)
-        .fontColor($r('app.color.text_model_hint'))
-        .width('100%')
-      if (this.viewModel.threadConfigHint().length > 0) {
-        Text(this.viewModel.threadConfigHint())
+      if (!(this.chatRuntimeOverride ?? this.usesWideLayout)) {
+        Text(this.viewModel.loaded && this.viewModel.runtimeConfigDirty ? '重新加载后生效' : '配置文件路径与推理线程')
           .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
-      }
-      if (this.runtimeExpanded) {
+      } else {
         Column({ space: 10 }) {
-        Column({ space: 4 }) {
-          Text('模型配置路径')
-            .fontSize(12)
-            .fontColor($r('app.color.text_muted'))
-            .width('100%')
-          TextInput({ text: this.viewModel.modelPath, placeholder: '模型配置路径' })
-            .attributeModifier(new InputFieldStyle())
-            .onChange((value: string) => {
-              this.viewModel.updateModelPath(value)
-            })
-            .enabled(this.controlsEnabled())
-            .height(42)
-            .fontSize(12)
-            .width('100%')
-        }
-        .width('100%')
-        Column({ space: 4 }) {
-          Row() {
-            Text('推理线程')
+          Column({ space: 4 }) {
+            Text('配置文件路径')
               .fontSize(12)
               .fontColor($r('app.color.text_muted'))
-              .layoutWeight(1)
-            Text(`${this.viewModel.threadNum}`)
+              .width('100%')
+            TextInput({ text: this.viewModel.modelPath, placeholder: '输入 config.json 的完整路径' })
+              .attributeModifier(new InputFieldStyle())
+              .onChange((value: string) => {
+                this.viewModel.updateModelPath(value)
+              })
+              .enabled(this.controlsEnabled())
+              .height(42)
               .fontSize(12)
-              .fontColor($r('app.color.text_body'))
+              .width('100%')
           }
           .width('100%')
-          Slider({ value: this.viewModel.threadNum, min: 1, max: this.viewModel.threadMax, step: 1 })
-            .attributeModifier(new ParameterSliderStyle())
-            .enabled(this.controlsEnabled())
-            .onChange((value: number, _mode: SliderChangeMode) => {
-              this.viewModel.updateThreadNum(value)
-              if (_mode === SliderChangeMode.End || _mode === SliderChangeMode.Click) {
-                this.viewModel.settingFeedback(this.viewModel.threadConfigHint())
-              }
-            })
-          Text(this.viewModel.loaded ? '修改后点击重新加载以应用配置' : '点击模型列表中的加载按钮以应用配置')
-            .fontSize(11)
-            .fontColor($r('app.color.text_model_hint'))
+          Column({ space: 4 }) {
+            Row() {
+              Text('推理线程')
+                .fontSize(12)
+                .fontColor($r('app.color.text_muted'))
+                .layoutWeight(1)
+              Text(`${this.viewModel.threadNum}`)
+                .fontSize(12)
+                .fontColor($r('app.color.text_body'))
+            }
             .width('100%')
-        }
-        .width('100%')
+            Slider({ value: this.viewModel.threadNum, min: 1, max: this.viewModel.threadMax, step: 1 })
+              .attributeModifier(new ParameterSliderStyle())
+              .enabled(this.controlsEnabled())
+              .onChange((value: number, _mode: SliderChangeMode) => {
+                this.viewModel.updateThreadNum(value)
+                if (_mode === SliderChangeMode.End || _mode === SliderChangeMode.Click) {
+                  this.viewModel.settingFeedback(this.viewModel.threadConfigHint())
+                }
+              })
+          }
+          .width('100%')
+          if (!this.viewModel.loaded || this.viewModel.runtimeConfigDirty) {
+            Text(this.viewModel.threadConfigHint())
+              .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
+          }
           if (this.viewModel.loaded && this.viewModel.runtimeConfigDirty) {
             Button('重新加载')
               .attributeModifier(new ActionButtonStyle($r('app.color.button_primary_background'), $r('app.color.button_primary_text')))
@@ -1260,14 +1263,14 @@ export struct ModelTab {
 
   build() {
     Scroll(this.scroller) {
-      Flex({ direction: this.contentWidth >= 800 ? FlexDirection.Row : FlexDirection.Column }) {
+      Flex({ direction: this.usesWideLayout ? FlexDirection.Row : FlexDirection.Column }) {
         Column({ space: 12 }) {
           this.ModelListCard()
         }
-        .width(this.contentWidth >= 800 ? Math.max(320, Math.min(420, this.contentWidth * 0.4)) : this.contentWidth)
+        .width(this.usesWideLayout ? Math.max(320, Math.min(420, this.contentWidth * 0.4)) : this.contentWidth)
         .flexShrink(0)
         .zIndex(this.draggingModelId.length > 0 ? 10 : 0)
-        .margin({ right: this.contentWidth >= 800 ? 16 : 0, bottom: this.contentWidth >= 800 ? 0 : 12 })
+        .margin({ right: this.usesWideLayout ? 16 : 0, bottom: this.usesWideLayout ? 0 : 12 })
         Column({ space: 12 }) {
           if (this.viewModel.loadedModelEntries().length > 0) { this.LoadedModelsCard() }
           if (this.viewModel.modelPageCategory === 'chat') {
@@ -1278,18 +1281,26 @@ export struct ModelTab {
             this.ModelManagementCard()
           } else if (this.viewModel.modelPageCategory === 'embedding') {
             Column() {
-              EmbeddingModels({ viewModel: this.viewModel, renderVersion: this.renderVersion, settings: true })
+              EmbeddingModels({
+                viewModel: this.viewModel, renderVersion: this.renderVersion, settings: true,
+                runtimeExpanded: (this.embeddingRuntimeOverride ?? this.viewModel.embeddingProfiles.length > 0),
+                onRuntimeExpandedChange: (expanded: boolean): void => { this.embeddingRuntimeOverride = expanded }
+              })
             }.width('100%').padding(12).backgroundColor($r('app.color.inset')).borderRadius($r('app.float.card_radius'))
           } else if (this.viewModel.modelPageCategory === 'rerank') {
             Column() {
-              RerankerModels({ viewModel: this.viewModel, renderVersion: this.renderVersion, settings: true })
+              RerankerModels({
+                viewModel: this.viewModel, renderVersion: this.renderVersion, settings: true,
+                runtimeExpanded: (this.rerankRuntimeOverride ?? this.viewModel.rerankProfiles.length > 0),
+                onRuntimeExpandedChange: (expanded: boolean): void => { this.rerankRuntimeOverride = expanded }
+              })
             }.width('100%').padding(12).backgroundColor($r('app.color.inset')).borderRadius($r('app.float.card_radius'))
           } else {
             this.DecisionRuntimeCard()
             this.DecisionGuideCard()
           }
         }
-        .width(this.contentWidth >= 800 ?
+        .width(this.usesWideLayout ?
           this.contentWidth - Math.max(320, Math.min(420, this.contentWidth * 0.4)) - 16 : this.contentWidth)
         .flexShrink(0)
       }
@@ -1306,6 +1317,7 @@ export struct ModelTab {
         this.cancelModelDrag()
       }
       this.contentWidth = Number(newArea.width)
+      this.usesWideLayout = this.contentWidth >= WIDE_MODEL_PAGE_WIDTH
     })
     .align(Alignment.Top)
     .scrollBar(BarState.Off)
