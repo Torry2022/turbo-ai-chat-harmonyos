@@ -31,6 +31,7 @@ export struct ChatTab {
   onInputExpandedChange: (expanded: boolean) => void = (_expanded: boolean) => {}
   onRequestModel: () => void = () => {}
   onViewContext: () => void = () => {}
+  onShareImage: (replyId: number) => void = (_replyId: number) => {}
   onCompactHistoryChange: (open: boolean) => void = (_open: boolean) => {}
   @State private historyWidth: number = 0
   @State private historyOpen: boolean = false
@@ -550,6 +551,7 @@ export struct ChatTab {
               confirmEdit: this.viewModel.needsEditQuestionConfirmation(message.id),
               onEdit: (text: string, skip: boolean) => this.viewModel.resendEditedQuestion(message.id, text, skip),
               highlighted: this.viewModel.highlightedMessageId === message.id,
+              onShareImage: () => { this.inputController.stopEditing(); this.onShareImage(message.id) },
               onRegenerate: () => { this.viewModel.regenerateAnswer(message.id) },
               onAnswerSelection: () => this.viewModel.pauseChatAutoScroll(),
               onToggleThinking: (messageId: number) => {

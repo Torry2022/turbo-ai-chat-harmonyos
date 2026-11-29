@@ -1,3 +1,4 @@
+import { themeService } from '../services/ThemeService'
 import fileUri from '@ohos.file.fileuri'
 import { KeyCode } from '@kit.InputKit'
 
@@ -6,6 +7,7 @@ export struct ChatImagePreview {
   @Prop uri: string = ''
   @Prop topInset: number = 0
   @Prop bottomInset: number = 0
+  @Prop shareAppearance: string = ''
   onClose: () => void = () => {}
   @State private zoom: number = 1
   @State private offsetX: number = 0
@@ -35,11 +37,40 @@ export struct ChatImagePreview {
 
   build() {
     Stack() {
+      if (this.shareAppearance) {
+        Column().width('100%').height('100%')
+          .backgroundColor(this.shareAppearance === 'dark' ? '#06121F' : '#E9EEF2')
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .hitTestBehavior(HitTestMode.None)
+      }
+      this.ImageSurface()
+    }.width('100%').height('100%')
+      .focusable(true).id('image-preview')
+      .onAppear(() => {
+        if (this.shareAppearance) themeService.setSharePreviewAppearance(this.shareAppearance === 'dark')
+        this.getUIContext().getFocusController().requestFocus('image-preview')
+      })
+      .onDisAppear(() => {
+        if (this.shareAppearance) themeService.setSharePreviewAppearance()
+      })
+      .onKeyEvent((event: KeyEvent): boolean => {
+        if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
+          this.onClose()
+          return true
+        }
+        return false
+      })
+  }
+
+  @Builder
+  private ImageSurface() {
+    Stack() {
       Stack() {
         if (this.failed) {
           Text('图片暂时无法打开').fontSize(14).fontColor($r('app.color.text_secondary'))
         } else {
           Image(this.uri.startsWith('/') ? fileUri.getUriFromPath(this.uri) : this.uri).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .borderRadius(this.shareAppearance ? 9 : 0).clip(!!this.shareAppearance)
             .scale({ x: this.zoom, y: this.zoom })
             .translate({ x: this.offsetX, y: this.offsetY })
             .accessibilityText('图片预览，双指缩放，放大后可拖动')
@@ -100,15 +131,7 @@ export struct ChatImagePreview {
         }.width('100%')
       }.width('100%').height('100%').padding(12).hitTestBehavior(HitTestMode.Transparent)
     }.width('100%').height('100%').padding({ top: this.topInset, bottom: this.bottomInset })
-      .backgroundColor($r('app.color.page'))
-      .focusable(true).id('image-preview')
-      .onAppear(() => { this.getUIContext().getFocusController().requestFocus('image-preview') })
-      .onKeyEvent((event: KeyEvent): boolean => {
-        if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
-          this.onClose()
-          return true
-        }
-        return false
-      })
+      .backgroundColor(this.shareAppearance === 'dark' ? '#06121F' :
+        this.shareAppearance === 'light' ? '#E9EEF2' : $r('app.color.page'))
   }
 }

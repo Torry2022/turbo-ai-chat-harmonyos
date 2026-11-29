@@ -1,3 +1,5 @@
+import { DisplayFormula } from './DisplayFormula'
+import { canShareChatReply } from '../utils/chatShare'
 import { GenerationDetailsDialog } from './GenerationDetailsDialog'
 import { ChatDataService } from '../services/ChatDataService'
 import fileUri from '@ohos.file.fileuri'
@@ -33,6 +35,7 @@ export struct MessageBubble {
   @Prop canEdit: boolean = false
   @Prop canBranch: boolean = false
   onBranch: () => void = () => {}
+  onShareImage: () => void = () => {}
   @State private failedImageUri: string = ''
   @State private editing: boolean = false
   @State private editText: string = ''
@@ -151,24 +154,41 @@ export struct MessageBubble {
     return this.message.role !== 'user' || !this.mouseInput || this.hovered || this.actionsFocused
   }
 
-  @Builder
-  private MessageAction(icon: Resource, label: string, action: () => void) {
-    Button({ type: ButtonType.Normal }) {
-      Image(label === '复制' && this.copied ? $r('app.media.icon_message_check') : icon)
-        .width(16).height(16).fillColor(this.message.role === 'user' ?
-          $r('app.color.chat_user_meta') : $r('app.color.text_muted'))
-    }
-    .id(`message-${this.message.id}-${label}`)
+  @Styles
+  private actionFrame() {
     .width(20).height(20).padding(0)
     .responseRegion({ x: -6, y: -10, width: 32, height: 40 })
     .borderRadius($r('app.float.button_radius'))
     .backgroundColor(Color.Transparent)
     .hoverEffect(HoverEffect.Auto)
+  }
+
+  @Builder
+  private MessageAction(icon: Resource, label: string, action: () => void) {
+    Button({ type: ButtonType.Normal }) {
+      Image(label === '复制' && this.copied ? $r('app.media.icon_message_check') : icon)
+        .width(16).height(label === '新建分支' ? 14.5 : 16).objectFit(ImageFit.Fill)
+        .fillColor(this.message.role === 'user' ?
+          $r('app.color.chat_user_meta') : $r('app.color.text_muted'))
+    }
+    .id(`message-${this.message.id}-${label}`)
+    .actionFrame()
     .accessibilityText(label)
     .bindTips(label, { enableArrow: false })
     .onFocus(() => { this.actionsFocused = true })
     .onBlur(() => { this.actionsFocused = false })
     .onClick(action)
+  }
+
+  private answerMenu(): MenuElement[] {
+    const items: MenuElement[] = []
+    if (canShareChatReply(this.message)) {
+      items.push({ value: '分享为图片', action: () => { this.clearAnswerSelection(); this.onShareImage() } })
+    }
+    if (this.message.perfMetrics !== undefined) {
+      items.push({ value: '运行详情', action: () => this.detailsDialog.open() })
+    }
+    return items
   }
 
   @Builder
@@ -194,19 +214,24 @@ export struct MessageBubble {
           this.onRegenerate()
         })
       }
-      if (this.message.role === 'assistant' && this.message.perfMetrics !== undefined &&
-        this.message.generationState !== 'generating') {
-        Button('⋯', { type: ButtonType.Normal })
-          .width(20).height(20).padding(0).fontSize(18)
-          .fontColor($r('app.color.text_muted')).backgroundColor(Color.Transparent)
-          .borderRadius($r('app.float.button_radius')).accessibilityText('更多操作')
-          .bindMenu([{ value: '运行详情', action: () => this.detailsDialog.open() }])
-      }
       if (this.canBranch) {
         this.MessageAction($r('app.media.icon_message_branch'), '新建分支', () => {
           this.clearAnswerSelection()
           this.onBranch()
         })
+      }
+      if (canShareChatReply(this.message) || (this.message.role === 'assistant' &&
+        this.message.perfMetrics !== undefined && this.message.generationState !== 'generating')) {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 2.6 }) {
+            ForEach([0, 1, 2], (_dot: number) => {
+              Column().width(2.5).height(2.5).borderRadius(2).backgroundColor($r('app.color.text_muted'))
+            }, (dot: number) => String(dot))
+          }.width(16).height(16).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+        }
+        .actionFrame().accessibilityText('更多操作')
+        .bindTips('更多操作', { enableArrow: false })
+        .bindMenu(this.answerMenu())
       }
     }
     .height(20).flexShrink(0)
@@ -224,11 +249,7 @@ export struct MessageBubble {
         .rotate({ angle: forward ? 180 : 0 })
     }
     .id(`message-${this.message.id}-version-${forward ? 'next' : 'previous'}`)
-    .width(20).height(20).padding(0)
-    .responseRegion({ x: -6, y: -10, width: 32, height: 40 })
-    .borderRadius($r('app.float.button_radius'))
-    .backgroundColor(Color.Transparent)
-    .hoverEffect(HoverEffect.Auto)
+    .actionFrame()
     .enabled(this.canSelectVersion && (forward ?
       (this.message.answerVersionIndex ?? 0) < (this.message.answerVersions?.length ?? 1) - 1 :
       (this.message.answerVersionIndex ?? 0) > 0))
@@ -369,6 +390,8 @@ export struct MessageBubble {
           this.updateAnswerSelection(this.inlinePlainText(this.markdownBlock(blockIndex).text), start, end, blockIndex)
         }
       })
+    } else if (this.markdownBlock(blockIndex).type === 'math') {
+      DisplayFormula({ source: this.markdownBlock(blockIndex).text })
     } else if (this.markdownBlock(blockIndex).type === 'code') {
       Stack({ alignContent: Alignment.TopEnd }) {
         Text(this.codeText(blockIndex))

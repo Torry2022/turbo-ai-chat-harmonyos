@@ -345,7 +345,25 @@ export function parseLightMarkdown(content: string): MarkdownBlock[] {
   if (cached !== undefined) {
     return cached
   }
-  return rememberBlockMarkdown(content, parseLightMarkdownUncached(content))
+  const blocks: MarkdownBlock[] = []
+  const pattern = /(?:^|\n)[ \t]*(```[^\n]*\n[\s\S]*?(?:\n[ \t]*```[^\n]*(?=\n|$)|$)|\$\$([\s\S]+?)\$\$[ \t]*(?=\n|$)|\\\[([\s\S]+?)\\\][ \t]*(?=\n|$)|\$([^$\n]+)\$[ \t]*(?=\n|$))/g
+  const normalized = content.replace(/\r\n/g, '\n')
+  let start = 0
+  let match = pattern.exec(normalized)
+  while (match) {
+    const single = match[4]
+    const formula = match[2] ?? match[3] ?? (single && /\\[a-zA-Z]|[=^_]/.test(single) ? single : undefined)
+    if (formula !== undefined) {
+      blocks.push(...parseLightMarkdownUncached(normalized.slice(start, match.index)))
+      const block = emptyBlock('math')
+      block.text = formula.trim()
+      blocks.push(block)
+      start = pattern.lastIndex
+    }
+    match = pattern.exec(normalized)
+  }
+  blocks.push(...parseLightMarkdownUncached(normalized.slice(start)))
+  return rememberBlockMarkdown(content, blocks)
 }
 
 function parseLightMarkdownUncached(content: string): MarkdownBlock[] {

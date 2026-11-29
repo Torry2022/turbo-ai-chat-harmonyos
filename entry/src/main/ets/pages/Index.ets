@@ -22,6 +22,8 @@ import { DOWNLOAD_TASK_PANEL_ID, DownloadPanelSnapshot, DownloadTaskFrame, Downl
 import { ChatTab } from '../components/ChatTab'
 import { ChatContextDialog } from '../components/ChatContextDialog'
 import { ChatContextSnapshot } from '../models/ChatTypes'
+import { ChatShareDialog } from '../components/ChatShareDialog'
+import { ChatShareTurn, collectChatShareTurns } from '../utils/chatShare'
 import { ChatHistoryPanel } from '../components/ChatHistoryPanel'
 import { ChatRunTicker } from '../components/ChatRunTicker'
 import { DeleteModelDialog } from '../components/DeleteImportedModelDialog'
@@ -44,6 +46,8 @@ interface DownloadTaskMotionState {
 @Entry
 @Component
 struct Index {
+  @State @Watch('onSettingsChanged') private shareReplyId: number = 0
+  private shareTurns: ChatShareTurn[] = []
   @State private viewModel: ChatViewModel = new ChatViewModel()
   @State private showLaunch: boolean = true
   @StorageLink('appInForeground') @Watch('onAppForegroundChanged') private appInForeground: boolean = true
@@ -145,7 +149,7 @@ struct Index {
       this.showSettings = false
       return true
     }
-    if (this.dismissModelDialog()) {
+    if (this.dismissShareDialog() || this.dismissModelDialog()) {
       return true
     }
     if (this.chatInputExpanded) {
@@ -249,7 +253,22 @@ struct Index {
     if (this.viewModel.showModelMarketDialog) return 'market-dialog'
     if (this.viewModel.showBuiltinModelInstallDialog) return 'install-dialog'
     if (this.viewModel.showModelLoadDialog) return 'load-dialog'
+    if (this.shareReplyId > 0) return 'chat-share-dialog'
     return 'app-content'
+  }
+
+  private openChatShare(replyId: number): void {
+    const turns = collectChatShareTurns(this.viewModel.messages)
+    if (!turns.some((turn: ChatShareTurn) => turn.id === replyId)) return
+    this.shareTurns = turns
+    this.shareReplyId = replyId
+  }
+
+  private dismissShareDialog(): boolean {
+    if (this.shareReplyId === 0) return false
+    this.shareReplyId = 0
+    this.shareTurns = []
+    return true
   }
 
   private dismissModelDialog(): boolean {
@@ -416,7 +435,7 @@ struct Index {
         this.showSettings = false
         return true
       }
-      if (this.dismissModelDialog()) return true
+      if (this.dismissShareDialog() || this.dismissModelDialog()) return true
       return this.viewModel.closeHistoryDrawer()
     }
     if (event.keyCode !== KeyCode.KEYCODE_N) {
@@ -518,7 +537,8 @@ struct Index {
         })
       }
       ChatTab({
-        previewTopInset: this.topInset,
+        onShareImage: (replyId: number): void => { this.openChatShare(replyId) },
+        previewTopInset: this.topInset + (this.desktopTitleVisible ? this.desktopTitleHeight : 0),
         previewBottomInset: this.bottomInset,
         compactTicker: this.usePhoneTabs(),
         compactPage: this.windowWidth < 600,
@@ -540,7 +560,7 @@ struct Index {
         viewModel: this.viewModel,
         renderVersion: this.stateVersion,
         active: this.activeTab === 0,
-        dialogVisible: this.shownContext !== undefined || this.apiUsageMode.length > 0 || this.showDecision || this.helpDialog.length > 0 || this.dialogExitBlocking || this.showSettings || this.viewModel.showModelLoadDialog || this.viewModel.showBuiltinModelInstallDialog ||
+        dialogVisible: this.shareReplyId > 0 || this.shownContext !== undefined || this.apiUsageMode.length > 0 || this.showDecision || this.helpDialog.length > 0 || this.dialogExitBlocking || this.showSettings || this.viewModel.showModelLoadDialog || this.viewModel.showBuiltinModelInstallDialog ||
           this.viewModel.showModelMarketDialog || this.viewModel.showDeleteModelDialog
       })
       .padding({ left: this.usePhoneTabs() || this.windowWidth >= 840 ? 0 : this.pagePadding(), right: this.usePhoneTabs() ? 0 : this.pagePadding() })
@@ -788,6 +808,17 @@ struct Index {
           }))
         .transition(TransitionEffect.move(TransitionEdge.START).combine(TransitionEffect.OPACITY)
           .animation({ duration: 220, curve: Curve.EaseInOut }))
+      }
+
+      if (this.shareReplyId > 0) {
+        ChatShareDialog({
+          turns: this.shareTurns,
+          initialId: this.shareReplyId,
+          topInset: this.topInset + (this.desktopTitleVisible ? this.desktopTitleHeight : 0),
+          bottomInset: this.bottomInset,
+          onClose: () => { this.dismissShareDialog() }
+        }).id('chat-share-dialog').focusable(this.modalFocusId() === 'chat-share-dialog')
+          .onAppear(() => this.updateModalFocus(true))
       }
 
       if (this.viewModel.showModelLoadDialog) {

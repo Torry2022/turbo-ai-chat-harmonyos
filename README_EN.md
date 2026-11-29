@@ -263,6 +263,7 @@ With a physical keyboard, Enter sends from the chat input and Shift+Enter insert
 - Save conversations and images locally. Search titles, messages and earlier answer versions. Generate new conversation titles when idle after the first reply, while preserving manual titles.
 - Branch from an assistant answer with the history, images and answer versions through that point, and return to the source conversation.
 - Export a conversation as Markdown or a ZIP with its images. Back up and restore complete history through Settings, appending restored conversations as independent copies.
+- Open an answer’s More menu to share one or more turns as a picture. Preview the image, then save it to Photos or share it through the system share sheet.
 
 ### Images and context
 

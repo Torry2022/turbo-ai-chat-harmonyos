@@ -10,6 +10,7 @@ class ThemeService {
   private settings?: preferences.Preferences
   private mainWindow?: window.Window
   private launching: boolean = true
+  private sharePreviewDark?: boolean
 
   initialize(context: common.UIAbilityContext): void {
     this.context = context
@@ -60,6 +61,11 @@ class ThemeService {
     this.updateWindow()
   }
 
+  setSharePreviewAppearance(dark?: boolean): void {
+    this.sharePreviewDark = dark
+    this.updateWindow()
+  }
+
   updateWindow(): void {
     if (!this.context || !this.mainWindow) {
       return
@@ -70,14 +76,16 @@ class ThemeService {
       const backgroundColor = `#${(background >>> 0).toString(16).padStart(8, '0')}`
       const text = resources.getColorByNameSync(this.launching ? 'launch_text' : 'text_title')
       const contentDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-      const dark = this.launching || contentDark
+      const dark = this.sharePreviewDark ?? (this.launching || contentDark)
+      const barText = this.sharePreviewDark === undefined ? `#${text.toString(16).padStart(8, '0')}` :
+        (this.sharePreviewDark ? '#FFFFFFFF' : '#FF202020')
       AppStorage.setOrCreate<boolean>('darkAppearance', contentDark)
       this.mainWindow.setWindowBackgroundColor(backgroundColor)
       this.mainWindow.setWindowSystemBarProperties({
         // Background-only ArkUI layers extend beneath the bars; content retains its insets.
         statusBarColor: '#00000000', navigationBarColor: '#00000000',
-        statusBarContentColor: `#${text.toString(16).padStart(8, '0')}`,
-        navigationBarContentColor: `#${text.toString(16).padStart(8, '0')}`,
+        statusBarContentColor: barText,
+        navigationBarContentColor: barText,
         isStatusBarLightIcon: dark, isNavigationBarLightIcon: dark
       }).catch((err: Error) => {
         hilog.warn(0, 'TurboAIChat', 'Update appearance bars failed: %{public}s', String(err))
