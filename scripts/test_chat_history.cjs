@@ -71,6 +71,7 @@ function load(filename) {
       return load(fs.existsSync(relative + '.ets') ? relative + '.ets' : relative + '.js');
     }
     if (name === '@ohos.file.fs') return fileIo;
+    if (name === '@ohos.systemDateTime') return { TimeType: { STARTUP: 0 }, getUptime: () => Math.floor(performance.now() * 1e6) };
     if (name === '@ohos.data.preferences') return { getPreferences: async (_context, name) => {
       if (!preferenceStores.has(name)) preferenceStores.set(name, new Map());
       const values = preferenceStores.get(name);

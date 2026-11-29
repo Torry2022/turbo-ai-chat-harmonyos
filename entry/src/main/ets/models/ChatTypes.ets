@@ -35,7 +35,8 @@ export interface ChatAnswerVersion {
 }
 
 export interface PerfMetrics {
-  ttft: number
+  ttft?: number
+  ttftMethod?: string
   tpot: number
   tokensPerSec: number
   tokens: number

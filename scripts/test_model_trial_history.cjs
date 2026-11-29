@@ -32,6 +32,7 @@ function loadService(name) {
         return { default: { getPreferences: async (_, name) => getStore(name),
           getPreferencesSync: (_, options) => getStore(options.name) } };
       }
+      if (name === '../utils/clientTtft') return { CLIENT_TTFT_METHOD: 'client_model_text_v1' };
       if (name === '@ohos.hidebug') return { default: { getSystemMemInfo: () => ({ availableMem: 4096n }) } };
       if (name === '@kit.BasicServicesKit') return { deviceInfo: { productModel: 'Test', displayVersion: 'v1' } };
       return { RuntimeStatsService: class {} };
@@ -66,6 +67,8 @@ function loadService(name) {
   const faster = testRecord('qwen', 'pinned', 200, 500);
   const slower = testRecord('qwen', 'pinned', 224, 900);
   assert.equal(compareTrialMetric(faster, slower, 'firstOutput').leading, 1);
+  const updated = { ...slower, result: { ...slower.result, ttftMethod: 'client_model_text_v1' } };
+  assert.equal(compareTrialMetric(faster, updated, 'firstOutput').leading, 0);
   assert.equal(compareTrialMetric(slower, faster, 'rate').leading, 2);
   const overlap = compareTrialMetric(faster, testRecord('qwen', 'pinned', 201, 501), 'firstOutput');
   assert.equal(overlap.leading, 1);

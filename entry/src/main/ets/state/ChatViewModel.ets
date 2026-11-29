@@ -1,4 +1,5 @@
 import { EmbeddingResult } from 'libentry.so'
+import { FirstModelOutput, monotonicNowMs } from '../utils/clientTtft'
 import { EmbeddingService } from '../services/EmbeddingService'
 import { captureGenerationConfiguration } from '../utils/generationSnapshot'
 import { ApiGenerationRun } from '../services/OpenAiApiServer'
@@ -2898,7 +2899,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
         () => this.localBenchmarkCanceled, (message: string) => {
           this.localBenchmarkMessage = message
           this.notify()
-        })
+        }, this.shouldStripLeadingAssistantSeparator())
       if (result !== undefined && !this.localBenchmarkCanceled) {
         measured = true
         this.localBenchmarkResult = result
@@ -3461,6 +3462,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     }
 
     const requestedAt = Date.now()
+    const clientTtftStartedAt = monotonicNowMs()
     const requestSerial = ++this.chatRequestSerial
     const requestModel = this.currentModel()
     const requestRuntime = this.nativeService.modelThreadInfo()
@@ -3586,7 +3588,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       assistantOutputPrefix,
       stripLeadingAssistantSeparator: this.shouldStripLeadingAssistantSeparator(),
       preparedPrompt: effectiveImage.length === 0 ? prepared.input.prompt : undefined,
-      requestedAt
+      requestedAt,
+      clientTtftStartedAt
     }, {
       onStatus: (status: string) => {
         this.setStatus(status, 'neutral')
@@ -3861,6 +3864,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       turns: request.turns, maxNewTokens: configuration.maxNewTokens, settings: configuration.settings
     }
     this.lastApiGeneration = undefined
+    const clientTtftStartedAt = monotonicNowMs()
+    const firstModelOutput = new FirstModelOutput()
     let firstChunkAt = 0
     this.busy = true
     this.generating = true
@@ -3876,6 +3881,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       (chunk: string) => {
         if (completed) return
         if (firstChunkAt === 0) firstChunkAt = Date.now()
+        firstModelOutput.observe(chunk, this.shouldStripLeadingAssistantSeparator())
         streamedChars += chunk.length
         onChunk(chunk)
         if (this.appForeground) {
@@ -3886,8 +3892,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       }
     ).then((result: GenerationResult) => {
       const finishedAt = Date.now()
-      const metrics = calculatePerfMetrics(startedAt, firstChunkAt, finishedAt,
-        result.generatedTokens, result.generatedTokensEstimated ?? false)
+      const metrics = calculatePerfMetrics(firstChunkAt, finishedAt,
+        result.generatedTokens, result.generatedTokensEstimated ?? false, firstModelOutput.elapsed(clientTtftStartedAt))
       configuration.finishedAt = finishedAt
       metrics.configuration = configuration
       metrics.inputTokens = result.inputTokens

@@ -3,6 +3,7 @@ import preferences from '@ohos.data.preferences'
 import { ChatTurn, GenerationSettings } from '../models/ChatTypes'
 import { NativeInferenceService } from './NativeInferenceService'
 import { RuntimeStatsService } from './RuntimeStatsService'
+import { CLIENT_TTFT_METHOD, FirstModelOutput, monotonicNowMs } from '../utils/clientTtft'
 
 export const LOCAL_BENCHMARK_OUTPUT_LIMIT: number = 64
 export const LOCAL_BENCHMARK_RUNS: number = 3
@@ -19,6 +20,7 @@ interface LocalBenchmarkRun {
 
 export interface LocalBenchmarkResult {
   completedAt: number
+  ttftMethod?: string
   threads: number
   peakRssBytes: number
   runs: LocalBenchmarkRun[]
@@ -92,6 +94,7 @@ export function compareTrialMetric(first: LocalBenchmarkRecord, second: LocalBen
   if (metric === 'memory' || comparison.first === undefined || comparison.second === undefined ||
     comparison.first === comparison.second || firstValues.length !== LOCAL_BENCHMARK_RUNS ||
     secondValues.length !== LOCAL_BENCHMARK_RUNS) return comparison
+  if (metric === 'firstOutput' && first.result.ttftMethod !== second.result.ttftMethod) return comparison
 
   if (metric !== 'firstOutput') {
     const baseline = first.result.runs[0]
@@ -156,7 +159,7 @@ export class LocalModelBenchmark {
   }
 
   async run(native: NativeInferenceService, supportsThinking: boolean, canceled: () => boolean,
-    reportProgress: (message: string) => void): Promise<LocalBenchmarkResult | undefined> {
+    reportProgress: (message: string) => void, stripLeadingSeparator: boolean = false): Promise<LocalBenchmarkResult | undefined> {
     const settings: GenerationSettings = {
       thinkingEnabled: supportsThinking ? false : undefined,
       temperature: 0.1, topP: 1, topK: 1, repetitionPenalty: 1,
@@ -175,20 +178,21 @@ export class LocalModelBenchmark {
       for (let index = 0; index <= LOCAL_BENCHMARK_RUNS; index++) {
         if (canceled()) return undefined
         reportProgress(index === 0 ? '正在预热' : `正在试跑 ${index}/${LOCAL_BENCHMARK_RUNS}`)
-        let firstOutputMs = -1
-        const startedAt = Date.now()
+        const firstModelOutput = new FirstModelOutput()
         const sampleRss = async (): Promise<void> => {
           try { peakRssBytes = Math.max(peakRssBytes, (await this.stats.readSample()).rssBytes) } catch (_) {}
         }
         const timer = index > 0 ? setInterval(() => { sampleRss() }, 1000) : -1
         try {
+          const startedAt = monotonicNowMs()
           const result = await native.generateText(prompt, LOCAL_BENCHMARK_OUTPUT_LIMIT, settings, (chunk: string) => {
-            if (chunk.length > 0 && firstOutputMs < 0) firstOutputMs = Date.now() - startedAt
+            firstModelOutput.observe(chunk, stripLeadingSeparator)
           }, request)
+          const firstOutputMs = firstModelOutput.elapsed(startedAt)
           if (canceled()) return undefined
           const timing = result.nativeTiming
           if ((result.stopReason !== 'eos' && result.stopReason !== 'max_tokens') ||
-            result.inputTokens === undefined || result.generatedTokens <= 0 || timing === undefined || firstOutputMs < 0) {
+            result.inputTokens === undefined || result.generatedTokens <= 0 || timing === undefined || firstOutputMs === undefined) {
             throw new Error('试跑未取得完整结果')
           }
           if (index > 0) {
@@ -201,7 +205,7 @@ export class LocalModelBenchmark {
         }
       }
       if (canceled()) return undefined
-      return { completedAt: Date.now(), threads, peakRssBytes, runs }
+      return { completedAt: Date.now(), ttftMethod: CLIENT_TTFT_METHOD, threads, peakRssBytes, runs }
     } finally {
       request.release()
     }

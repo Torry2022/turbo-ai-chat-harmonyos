@@ -1,3 +1,4 @@
+import { CLIENT_TTFT_METHOD } from '../utils/clientTtft'
 import { colorForAvailableMemory } from '../utils/runtimeStatColors'
 import { EmbeddingModels } from './EmbeddingModels'
 import { EMPTY_RUNTIME_STATS, RuntimeStats } from '../models/RuntimeStats'
@@ -1177,7 +1178,8 @@ export struct ModelTab {
         this.CapabilityTag(`${result.threads} 线程`, $r('app.color.text_secondary'), $r('app.color.control_track'))
       }.width('100%')
       Row({ space: 12 }) {
-        this.ModelSummaryMetric('首段等待', benchmarkTime(result.runs.map(run => run.firstOutputMs)),
+        this.ModelSummaryMetric('首字时延', result.ttftMethod === CLIENT_TTFT_METHOD ?
+          benchmarkTime(result.runs.map(run => run.firstOutputMs)) : '—',
           $r('app.color.text_title'))
         this.ModelSummaryMetric('生成速度', benchmarkRate(result), $r('app.color.text_title'))
         this.ModelSummaryMetric('内存峰值', benchmarkMemory(result), $r('app.color.text_title'))

@@ -3,6 +3,7 @@ import {
   LocalBenchmarkRecord, LocalBenchmarkResult, TrialComparison
 } from '../services/LocalModelBenchmark'
 import { ChatViewModel } from '../state/ChatViewModel'
+import { CLIENT_TTFT_METHOD } from '../utils/clientTtft'
 import { ActionButtonStyle } from './ButtonStyles'
 import { dialogFade, dialogScale, largeDialogHeight } from './DialogMotion'
 
@@ -186,7 +187,8 @@ export struct ModelTrialHistoryDialog {
   }
 
   private longestDuration(result: LocalBenchmarkResult): number {
-    return Math.max(1, ...result.runs.map(run => Math.max(run.firstOutputMs, run.prefillMs, run.decodeMs)))
+    return Math.max(1, ...result.runs.map(run => Math.max(
+      result.ttftMethod === CLIENT_TTFT_METHOD ? run.firstOutputMs : 0, run.prefillMs, run.decodeMs)))
   }
 
   @Builder
@@ -234,7 +236,9 @@ export struct ModelTrialHistoryDialog {
         this.SummaryValue('生成速度', benchmarkRate(result), 23)
         Divider().vertical(true).height(44).color($r('app.color.divider'))
         Column({ space: 9 }) {
-          this.SecondaryResult('首段等待', benchmarkTime(result.runs.map(run => run.firstOutputMs)))
+          if (result.ttftMethod === CLIENT_TTFT_METHOD) {
+            this.SecondaryResult('首字时延', benchmarkTime(result.runs.map(run => run.firstOutputMs)))
+          }
           this.SecondaryResult('内存峰值', benchmarkMemory(result))
         }.layoutWeight(1.22)
       }.width('100%').padding(14).alignItems(VerticalAlign.Center)
@@ -245,7 +249,9 @@ export struct ModelTrialHistoryDialog {
             .fontColor($r('app.color.text_title')).layoutWeight(1)
           Text('统一刻度（ms）').fontSize(11).fontColor($r('app.color.text_muted'))
         }.width('100%')
-        this.DurationGroup('首段等待', result.runs.map(run => run.firstOutputMs), this.longestDuration(result))
+        if (result.ttftMethod === CLIENT_TTFT_METHOD) {
+          this.DurationGroup('首字时延', result.runs.map(run => run.firstOutputMs), this.longestDuration(result))
+        }
         this.DurationGroup('预填充', result.runs.map(run => run.prefillMs), this.longestDuration(result))
         this.DurationGroup('解码', result.runs.map(run => run.decodeMs), this.longestDuration(result))
       }.width('100%')
@@ -326,7 +332,9 @@ export struct ModelTrialHistoryDialog {
         this.CompareRecord(first, 1)
         this.CompareRecord(second, 2)
       }.width('100%').alignItems(VerticalAlign.Top).padding({ bottom: 3 })
-      this.ComparisonMetric('首段等待', 'ms', compareTrialMetric(first, second, 'firstOutput'))
+      if (first.result.ttftMethod === CLIENT_TTFT_METHOD && second.result.ttftMethod === CLIENT_TTFT_METHOD) {
+        this.ComparisonMetric('首字时延', 'ms', compareTrialMetric(first, second, 'firstOutput'))
+      }
       this.ComparisonMetric('生成速度', 'tok/s', compareTrialMetric(first, second, 'rate'))
       this.ComparisonMetric('应用内存峰值', 'MB', compareTrialMetric(first, second, 'memory'))
       this.ComparisonMetric('预填充耗时', 'ms', compareTrialMetric(first, second, 'prefill'))

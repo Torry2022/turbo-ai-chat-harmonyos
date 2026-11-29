@@ -1,3 +1,4 @@
+import { CLIENT_TTFT_METHOD } from './clientTtft'
 import { ChatMessage, PerfMetrics } from '../models/ChatTypes'
 
 export interface RunDetailRow {
@@ -16,7 +17,8 @@ export function generationDetailRows(message: ChatMessage): RunDetailRow[] {
   const model = config?.model
   const rows: RunDetailRow[] = [
     { label: '模型', value: model?.name ?? message.modelName ?? '未记录' },
-    { label: '首段等待', value: numberText(metrics?.ttft, ' ms') },
+    { label: '首字时延（TTFT）',
+      value: numberText(metrics?.ttftMethod === CLIENT_TTFT_METHOD ? metrics.ttft : undefined, ' ms') },
     { label: '输入 Token', value: numberText(metrics?.inputTokens) },
     { label: '复用 Token', value: numberText(metrics?.reusedInputTokens) },
     { label: '输出 Token', value: `${metrics?.tokensEstimated ? '约 ' : ''}${numberText(metrics?.tokens)}` },
@@ -54,7 +56,7 @@ export function generationDetailsJson(message: ChatMessage): string {
   const settings = config?.settings
   const model = config?.model
   const metrics: PerfMetrics | undefined = source === undefined ? undefined : {
-    ttft: source.ttft, tpot: source.tpot, tokensPerSec: source.tokensPerSec, tokens: source.tokens,
+    ttft: source.ttftMethod === CLIENT_TTFT_METHOD ? source.ttft : undefined, ttftMethod: source.ttftMethod, tpot: source.tpot, tokensPerSec: source.tokensPerSec, tokens: source.tokens,
     tokensEstimated: source.tokensEstimated, inputTokens: source.inputTokens,
     reusedInputTokens: source.reusedInputTokens, nativeTiming: source.nativeTiming === undefined ? undefined : {
       prefillMs: source.nativeTiming.prefillMs, decodeMs: source.nativeTiming.decodeMs,

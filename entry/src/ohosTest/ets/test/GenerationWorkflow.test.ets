@@ -3,6 +3,7 @@ import { ChatTurn, GenerationResult, GenerationSettings } from '../../../main/et
 import { GenerationWorkflow, GenerationWorkflowRequest } from '../../../main/ets/services/GenerationWorkflow'
 import { ImagePayloadService } from '../../../main/ets/services/ImagePayloadService'
 import { NativeInferenceService } from '../../../main/ets/services/NativeInferenceService'
+import { monotonicNowMs } from '../../../main/ets/utils/clientTtft'
 
 class DeferredChunkService extends NativeInferenceService {
   fail: boolean = false
@@ -48,12 +49,12 @@ export default function generationWorkflowTest(): void {
       const workflow = new GenerationWorkflow(native, new ImagePayloadService())
       const input = request()
       input.preparedPrompt = '  模型自己的模板\n<think>\n'
-      input.requestedAt = Date.now() - 50
+      input.clientTtftStartedAt = monotonicNowMs() - 51
       const outcome = await workflow.run(input, {
         onStatus: (_status: string) => {}, onStream: () => {}, isStopRequested: () => false
       })
       expect(native.rawPrompt).assertEqual(input.preparedPrompt)
-      expect(outcome.perfMetrics.ttft >= 50).assertTrue()
+      expect((outcome.perfMetrics.ttft ?? 0) >= 50).assertTrue()
       expect(outcome.perfMetrics.inputTokens).assertEqual(17)
       expect(outcome.perfMetrics.reusedInputTokens).assertEqual(12)
       expect(outcome.perfMetrics.nativeTiming?.prefillMs).assertEqual(12.345)

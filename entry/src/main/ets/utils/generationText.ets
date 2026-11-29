@@ -1,4 +1,5 @@
 import { GenerationResult, PerfMetrics } from '../models/ChatTypes'
+import { CLIENT_TTFT_METHOD } from './clientTtft'
 import { answerTextForContext, isLikelyIncompleteAssistantText } from './thinking'
 
 export function sanitizeAssistantText(text: string, stripLeadingSeparator: boolean = false): string {
@@ -66,17 +67,17 @@ export function formatGenerationStatus(
 }
 
 export function calculatePerfMetrics(
-  generationStartedAt: number,
   firstChunkAt: number,
   generationFinishedAt: number,
   generatedTokens: number,
-  tokensEstimated: boolean = false
+  tokensEstimated: boolean = false,
+  clientTtftMs?: number
 ): PerfMetrics {
   const safeTokens = Math.max(0, generatedTokens)
   const decodedTokenIntervals = Math.max(0, safeTokens - 1)
   const decodeDuration = firstChunkAt > 0 ? Math.max(0, generationFinishedAt - firstChunkAt) : 0
   return {
-    ttft: firstChunkAt > 0 ? Math.max(0, firstChunkAt - generationStartedAt) : 0,
+    ttft: clientTtftMs, ttftMethod: CLIENT_TTFT_METHOD,
     tpot: decodedTokenIntervals > 0 ? Math.round(decodeDuration / decodedTokenIntervals * 100) / 100 : 0,
     tokensPerSec: decodedTokenIntervals > 0 && decodeDuration > 0 ?
       Math.round(decodedTokenIntervals / (decodeDuration / 1000) * 10) / 10 : 0,
@@ -87,7 +88,9 @@ export function calculatePerfMetrics(
 
 export function formatPerfMetrics(metrics: PerfMetrics): string {
   const approximate = metrics.tokensEstimated ? '约 ' : ''
-  return `TTFT ${metrics.ttft}ms · ${approximate}${metrics.tpot}ms/tok · ` +
+  const ttft = metrics.ttftMethod === CLIENT_TTFT_METHOD && metrics.ttft !== undefined ?
+    `TTFT ${Math.round(metrics.ttft)}ms · ` : ''
+  return `${ttft}${approximate}${metrics.tpot}ms/tok · ` +
     `${approximate}${metrics.tokensPerSec} tok/s · ${approximate}${metrics.tokens} tokens`
 }
 

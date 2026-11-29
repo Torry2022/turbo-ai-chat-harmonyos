@@ -1,3 +1,4 @@
+import { FirstModelOutput, monotonicNowMs } from '../utils/clientTtft'
 import { captureGenerationConfiguration } from '../utils/generationSnapshot'
 import {
   ChatTurn,
@@ -32,6 +33,7 @@ export interface GenerationWorkflowRequest {
   stripLeadingAssistantSeparator: boolean
   preparedPrompt?: string
   requestedAt?: number
+  clientTtftStartedAt?: number
 }
 
 export interface GenerationStreamUpdate {
@@ -75,7 +77,8 @@ export class GenerationWorkflow {
     const maxNewTokens = request.maxNewTokens
     const configuration = captureGenerationConfiguration(maxNewTokens, settings, request.modelIdentity,
       request.environment, request.requestedAt ?? Date.now())
-    const generationStartedAt = configuration.startedAt ?? Date.now()
+    const clientTtftStartedAt = request.clientTtftStartedAt ?? monotonicNowMs()
+    const firstModelOutput = new FirstModelOutput()
     let firstChunkAt = 0
     let streamedText = ''
     let streamFinished = false
@@ -86,6 +89,7 @@ export class GenerationWorkflow {
       if (firstChunkAt <= 0) {
         firstChunkAt = Date.now()
       }
+      firstModelOutput.observe(chunk, request.stripLeadingAssistantSeparator)
       streamedText += chunk
       const displayText = sanitizeStreamingAssistantText(
         applyAssistantOutputPrefix(streamedText, request.assistantOutputPrefix),
@@ -143,11 +147,11 @@ export class GenerationWorkflow {
     )
     const includeInContext = shouldIncludeAssistantInContext(answer, result)
     const perfMetrics = calculatePerfMetrics(
-      generationStartedAt,
       firstChunkAt,
       Date.now(),
       result.generatedTokens,
-      result.generatedTokensEstimated ?? false
+      result.generatedTokensEstimated ?? false,
+      firstModelOutput.elapsed(clientTtftStartedAt)
     )
     configuration.finishedAt = Date.now()
     perfMetrics.configuration = configuration
