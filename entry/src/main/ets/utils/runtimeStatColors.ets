@@ -74,13 +74,13 @@ export function colorForMemoryUsage(value: string): ResourceColor {
   return COLOR_DANGER
 }
 
-export function colorForAvailableMemory(value: string): ResourceColor {
+export function colorForAvailableMemory(value: string, neutral: ResourceColor = COLOR_NORMAL): ResourceColor {
   if (hasErrorText(value)) {
     return COLOR_DANGER
   }
   const mb = memoryToMb(value)
   if (mb < 0 || mb > 3072) {
-    return COLOR_NORMAL
+    return neutral
   }
   if (mb >= 1024) {
     return COLOR_WARNING

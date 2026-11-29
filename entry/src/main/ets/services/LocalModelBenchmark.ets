@@ -7,6 +7,7 @@ import { RuntimeStatsService } from './RuntimeStatsService'
 export const LOCAL_BENCHMARK_OUTPUT_LIMIT: number = 64
 export const LOCAL_BENCHMARK_RUNS: number = 3
 const BENCHMARK_PREFERENCES = 'local_model_benchmark_v1'
+const HISTORY_PREFERENCES = 'local_model_benchmark_history_v1'
 
 interface LocalBenchmarkRun {
   inputTokens: number
@@ -23,18 +24,134 @@ export interface LocalBenchmarkResult {
   runs: LocalBenchmarkRun[]
 }
 
+export interface LocalBenchmarkRecord {
+  id: string
+  modelId: string
+  modelName?: string
+  revision?: string
+  result: LocalBenchmarkResult
+}
+
+export function benchmarkDate(completedAt: number): string {
+  const date = new Date(completedAt)
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${date.toTimeString().slice(0, 5)}`
+}
+
+export function benchmarkMedian(values: number[]): number {
+  const sorted = values.slice().sort((left, right) => left - right)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+
+export function benchmarkTokens(values: number[]): string {
+  return values.every((value: number) => value === values[0]) ? `${values[0]}` : values.join(' / ')
+}
+
+export function benchmarkTime(values: number[]): string {
+  return `${benchmarkMedian(values).toFixed(0)} ms`
+}
+
+export function benchmarkRate(result: LocalBenchmarkResult): string {
+  const rates = result.runs.filter(run => run.decodeMs > 0)
+    .map(run => run.outputTokens * 1000 / run.decodeMs)
+  return rates.length === 0 ? '未取得' : `${benchmarkMedian(rates).toFixed(1)} tok/s`
+}
+
+export type TrialComparisonMetric = 'firstOutput' | 'prefill' | 'decode' | 'rate' | 'memory'
+
+export interface TrialComparison {
+  first?: number
+  second?: number
+  leading: number
+  separated: boolean
+  difference: number
+}
+
+function trialMeasurements(result: LocalBenchmarkResult, metric: TrialComparisonMetric): number[] {
+  if (metric === 'memory') {
+    const mb = result.peakRssBytes / 1048576
+    return mb > 0 ? [Math.round(mb)] : []
+  }
+  return result.runs.map(run => {
+    if (metric === 'rate') return Math.round(run.outputTokens * 10000 / run.decodeMs) / 10
+    if (metric === 'prefill') return Math.round(run.prefillMs)
+    if (metric === 'decode') return Math.round(run.decodeMs)
+    return Math.round(run.firstOutputMs)
+  }).filter(value => Number.isFinite(value) && value > 0)
+}
+
+export function compareTrialMetric(first: LocalBenchmarkRecord, second: LocalBenchmarkRecord,
+  metric: TrialComparisonMetric): TrialComparison {
+  const firstValues = trialMeasurements(first.result, metric)
+  const secondValues = trialMeasurements(second.result, metric)
+  const comparison: TrialComparison = {
+    first: firstValues.length > 0 ? benchmarkMedian(firstValues) : undefined,
+    second: secondValues.length > 0 ? benchmarkMedian(secondValues) : undefined,
+    leading: 0, separated: false, difference: 0
+  }
+  // RSS includes the rest of the process. Show each observed peak without ranking it.
+  if (metric === 'memory' || comparison.first === undefined || comparison.second === undefined ||
+    comparison.first === comparison.second || firstValues.length !== LOCAL_BENCHMARK_RUNS ||
+    secondValues.length !== LOCAL_BENCHMARK_RUNS) return comparison
+
+  if (metric !== 'firstOutput') {
+    const baseline = first.result.runs[0]
+    if (first.modelId !== second.modelId || !first.revision || first.revision !== second.revision ||
+      [...first.result.runs, ...second.result.runs].some(run =>
+        run.inputTokens !== baseline.inputTokens ||
+        (metric !== 'prefill' && run.outputTokens !== baseline.outputTokens))) return comparison
+  }
+
+  const higherIsFaster = metric === 'rate'
+  comparison.leading = (higherIsFaster ? comparison.first > comparison.second : comparison.first < comparison.second) ? 1 : 2
+  comparison.difference = Math.abs(comparison.first - comparison.second)
+  const ahead = comparison.leading === 1 ? firstValues : secondValues
+  const behind = comparison.leading === 1 ? secondValues : firstValues
+  comparison.separated = higherIsFaster ? Math.min(...ahead) > Math.max(...behind) : Math.max(...ahead) < Math.min(...behind)
+  return comparison
+}
+
+export function benchmarkMemory(result: LocalBenchmarkResult): string {
+  const bytes = result.peakRssBytes
+  return bytes > 0 ? `${(bytes / 1048576).toFixed(0)} MB` : '未取得'
+}
+
 export class LocalModelBenchmark {
   private stats: RuntimeStatsService = new RuntimeStatsService()
 
   async read(context: common.UIAbilityContext, modelId: string): Promise<LocalBenchmarkResult | undefined> {
-    const store = await preferences.getPreferences(context, BENCHMARK_PREFERENCES)
-    const raw = String(await store.get(modelId, ''))
-    return raw.length > 0 ? JSON.parse(raw) as LocalBenchmarkResult : undefined
+    return (await this.history(context)).find((record: LocalBenchmarkRecord) => record.modelId === modelId)?.result
   }
 
-  async save(context: common.UIAbilityContext, modelId: string, result: LocalBenchmarkResult): Promise<void> {
-    const store = await preferences.getPreferences(context, BENCHMARK_PREFERENCES)
-    await store.put(modelId, JSON.stringify(result))
+  async history(context: common.UIAbilityContext): Promise<LocalBenchmarkRecord[]> {
+    const records: LocalBenchmarkRecord[] = []
+    const store = await preferences.getPreferences(context, HISTORY_PREFERENCES)
+    const keys = Object.keys(await store.getAll())
+    for (const key of keys) {
+      try {
+        const raw = String(await store.get(key, ''))
+        const record = JSON.parse(raw) as LocalBenchmarkRecord
+        if (record.result.runs.length === LOCAL_BENCHMARK_RUNS) records.push(record)
+      } catch (_) {}
+    }
+
+    // Keep the previous per-model results available without rewriting old data.
+    const legacy = await preferences.getPreferences(context, BENCHMARK_PREFERENCES)
+    const modelIds = Object.keys(await legacy.getAll())
+    for (const modelId of modelIds) {
+      try {
+        const raw = String(await legacy.get(modelId, ''))
+        const result = JSON.parse(raw) as LocalBenchmarkResult
+        if (result.runs.length === LOCAL_BENCHMARK_RUNS) {
+          records.push({ id: `legacy:${modelId}`, modelId, result })
+        }
+      } catch (_) {}
+    }
+    return records.sort((left, right) => right.result.completedAt - left.result.completedAt)
+  }
+
+  async save(context: common.UIAbilityContext, record: LocalBenchmarkRecord): Promise<void> {
+    const store = await preferences.getPreferences(context, HISTORY_PREFERENCES)
+    await store.put(record.id, JSON.stringify(record))
     await store.flush()
   }
 
@@ -57,7 +174,7 @@ export class LocalModelBenchmark {
       let peakRssBytes = 0
       for (let index = 0; index <= LOCAL_BENCHMARK_RUNS; index++) {
         if (canceled()) return undefined
-        reportProgress(index === 0 ? '正在预热' : `正在测速 ${index}/${LOCAL_BENCHMARK_RUNS}`)
+        reportProgress(index === 0 ? '正在预热' : `正在试跑 ${index}/${LOCAL_BENCHMARK_RUNS}`)
         let firstOutputMs = -1
         const startedAt = Date.now()
         const sampleRss = async (): Promise<void> => {
@@ -72,7 +189,7 @@ export class LocalModelBenchmark {
           const timing = result.nativeTiming
           if ((result.stopReason !== 'eos' && result.stopReason !== 'max_tokens') ||
             result.inputTokens === undefined || result.generatedTokens <= 0 || timing === undefined || firstOutputMs < 0) {
-            throw new Error('测速未取得完整结果')
+            throw new Error('试跑未取得完整结果')
           }
           if (index > 0) {
             await sampleRss()

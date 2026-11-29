@@ -521,7 +521,7 @@ The app uses **MNN model directory** format. Built-in models are downloaded from
 
 ## Inference Backend and Performance
 
-On the Models page, run a trial from the Currently Loaded card to test the current chat model with a fixed prompt. Open the trial history at the top of the model list to open a single run or select two with Compare. The details show the actual thread and token counts, time to first output, prefill time, generation rate, and peak sampled app memory.
+On the Models page, run a trial from the Currently Loaded card to test the current chat model with a fixed prompt. Open Trial History at the top of the model list. Records appear newest first and can be filtered by model. Open a single run or choose Compare to select two runs. Changing the filter keeps your selections. The details show the actual thread and token counts, time to first output, prefill time, generation rate, and peak sampled app memory.
 
 The current version runs local inference with the **MNN CPU backend**. GPU / NPU backends are not integrated yet. All three model categories offer CPU inference thread controls under Runtime Configuration. The range starts at 1 and ends at the device’s logical CPU count, capped at 16. Chat and reranking default to 6; decision models default to 4. All three categories allow settings to be edited while loaded. Select Reload to release and reload the loaded model with the new settings. Generation parameters and thinking settings take effect on the next generation without reloading.
 

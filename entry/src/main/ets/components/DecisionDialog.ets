@@ -1,5 +1,5 @@
 import { formatError } from '../utils/formatters'
-import { dialogFade, dialogScale } from './DialogMotion'
+import { dialogFade, dialogScale, largeDialogHeight } from './DialogMotion'
 import { InputFieldStyle } from './ControlStyles'
 import { decisionProbabilities, DecisionOutput } from '../utils/decisionOutput'
 import { ImagePayloadService } from '../services/ImagePayloadService'
@@ -474,8 +474,7 @@ export struct DecisionDialog {
       }
       .padding(12)
       .width(Math.max(1, Math.min(840, this.availableWidth - 32)))
-      .height(Math.max(1, Math.min(this.availableWidth < 600 ? 640 : 800,
-        this.availableHeight * (this.availableWidth < 600 ? 0.78 : 0.85))))
+      .height(largeDialogHeight(this.availableWidth, this.availableHeight))
       .backgroundColor($r('app.color.dialog'))
       .border({ width: 1, color: $r('app.color.border') })
       .borderRadius($r('app.float.dialog_radius'))

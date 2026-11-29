@@ -29,6 +29,7 @@ import { ChatRunTicker } from '../components/ChatRunTicker'
 import { DeleteModelDialog } from '../components/DeleteImportedModelDialog'
 import { LaunchScreen } from '../components/LaunchScreen'
 import { ModelLoadDialog } from '../components/ModelLoadDialog'
+import { ModelTrialHistoryDialog } from '../components/ModelTrialHistoryDialog'
 import { ModelMarketDialog } from '../components/ModelMarketDialog'
 import { ModelTab } from '../components/ModelTab'
 import { MonitorTab } from '../components/MonitorTab'
@@ -46,6 +47,7 @@ interface DownloadTaskMotionState {
 @Entry
 @Component
 struct Index {
+  @State private showTrialHistory: boolean = false
   @State @Watch('onSettingsChanged') private shareReplyId: number = 0
   private shareTurns: ChatShareTurn[] = []
   @State private viewModel: ChatViewModel = new ChatViewModel()
@@ -258,6 +260,7 @@ struct Index {
     if (this.viewModel.showModelMarketDialog) return 'market-dialog'
     if (this.viewModel.showBuiltinModelInstallDialog) return 'install-dialog'
     if (this.viewModel.showModelLoadDialog) return 'load-dialog'
+    if (this.showTrialHistory) return 'trial-history-dialog'
     if (this.shareReplyId > 0) return 'chat-share-dialog'
     return 'app-content'
   }
@@ -277,6 +280,10 @@ struct Index {
   }
 
   private dismissModelDialog(): boolean {
+    if (this.showTrialHistory) {
+      this.showTrialHistory = false
+      return true
+    }
     if (this.viewModel.showBuiltinModelInstallDialog) {
       this.switchDownloadTaskSurface(false)
       return true
@@ -603,6 +610,10 @@ struct Index {
       decisionReady: this.viewModel.decisionReady,
       decisionStatus: this.viewModel.decisionStatusText(),
       onDecisionTrial: () => { this.showDecision = true },
+      onTrialHistory: () => {
+        this.showTrialHistory = true
+        this.viewModel.refreshModelTrialHistory()
+      },
       extendBottom: this.windowWidth >= 600,
       bottomOverlayInset: this.windowWidth < 600 && !this.keyboardVisible && !this.usePhoneTabs() ?
         this.mobileNavigationHeight() : 0,
@@ -834,6 +845,17 @@ struct Index {
           .onAppear(() => this.updateModalFocus(true))
       }
 
+      if (this.showTrialHistory) {
+        ModelTrialHistoryDialog({
+          viewModel: this.viewModel,
+          availableWidth: this.windowWidth,
+          availableHeight: this.windowHeight,
+          onClose: () => { this.showTrialHistory = false }
+        })
+        .id('trial-history-dialog')
+        .focusable(this.modalFocusId() === 'trial-history-dialog')
+        .onAppear(() => this.updateModalFocus(true))
+      }
       if (this.viewModel.showModelLoadDialog) {
         ModelLoadDialog({
           viewModel: this.viewModel,

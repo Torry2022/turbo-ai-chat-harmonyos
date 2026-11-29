@@ -20,7 +20,7 @@ import { ChatDataService, PendingChatRestore } from '../services/ChatDataService
 import { bundleManager, common } from '@kit.AbilityKit'
 import preferences from '@ohos.data.preferences'
 import statvfs from '@ohos.file.statvfs'
-import { LocalModelBenchmark, LocalBenchmarkResult } from '../services/LocalModelBenchmark'
+import { LocalModelBenchmark, LocalBenchmarkRecord, LocalBenchmarkResult } from '../services/LocalModelBenchmark'
 import cryptoFramework from '@ohos.security.cryptoFramework'
 import { ChatContextSnapshot, ChatMessage, ChatTurn, ImagePayload, GenerationResult, GenerationSettings, PerfMetrics } from '../models/ChatTypes'
 import { declaredContextTokens, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
@@ -180,6 +180,9 @@ export class ChatViewModel {
   localBenchmarkRunning: boolean = false
   localBenchmarkResult?: LocalBenchmarkResult
   private localBenchmarkCanceled: boolean = false
+  modelTrialHistory: LocalBenchmarkRecord[] = []
+  modelTrialHistoryLoading: boolean = false
+  modelTrialHistoryMessage: string = ''
   modelDownloadDiscarding: boolean = false
   thinkingSupported: boolean = false
   thinkingEnabled: boolean = true
@@ -2833,6 +2836,26 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     return entries
   }
 
+  async refreshModelTrialHistory(): Promise<void> {
+    if (this.context === undefined || this.modelTrialHistoryLoading) return
+    this.modelTrialHistoryLoading = true
+    this.modelTrialHistoryMessage = ''
+    this.notify()
+    try {
+      const profiles = this.modelManager.profiles()
+      this.modelTrialHistory = (await this.localBenchmark.history(this.context)).map((record: LocalBenchmarkRecord) => {
+        const profile = profiles.find((item: ModelProfile) => item.id === record.modelId)
+        record.modelName = record.modelName ?? profile?.name
+        return record
+      })
+    } catch (_) {
+      this.modelTrialHistoryMessage = '暂时无法读取试跑记录，请重新打开。'
+    } finally {
+      this.modelTrialHistoryLoading = false
+      this.notify()
+    }
+  }
+
   showLocalBenchmark(): boolean {
     return this.loaded && this.localBenchmarkModelId === this.currentModel().id && this.modelPageCategory === 'chat'
   }
@@ -2862,10 +2885,12 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const context = this.context
     if (context === undefined || !this.showLocalBenchmark() || !this.canReleaseLoadedModels()) return
     const modelId = this.localBenchmarkModelId
+    const modelName = this.currentModel().name
+    const revision = this.modelLifecycleService.sourceRevision()
     this.localBenchmarkCanceled = false
     this.localBenchmarkRunning = true
     this.busy = true
-    this.localBenchmarkMessage = '正在准备测速'
+    this.localBenchmarkMessage = '正在准备试跑'
     this.notify()
     let measured = false
     try {
@@ -2878,14 +2903,14 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
         measured = true
         this.localBenchmarkResult = result
         this.localBenchmarkMessage = ''
-        await this.localBenchmark.save(context, modelId, result)
+        await this.localBenchmark.save(context, { id: `run_${result.completedAt}`, modelId, modelName, revision, result })
       }
     } catch (_) {
       if (!this.localBenchmarkCanceled) {
-        this.localBenchmarkMessage = measured ? '测速结果未能保存' : '测速未完成，请重试'
+        this.localBenchmarkMessage = measured ? '试跑结果未能保存' : '试跑未完成，请重试'
       }
     } finally {
-      if (this.localBenchmarkCanceled) this.localBenchmarkMessage = '测速已停止'
+      if (this.localBenchmarkCanceled) this.localBenchmarkMessage = '试跑已停止'
       this.localBenchmarkRunning = false
       this.busy = false
       this.notify()
@@ -2895,7 +2920,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   stopLocalBenchmark(): void {
     if (!this.localBenchmarkRunning || this.localBenchmarkCanceled) return
     this.localBenchmarkCanceled = true
-    this.localBenchmarkMessage = '正在停止测速'
+    this.localBenchmarkMessage = '正在停止试跑'
     this.nativeService.stopGeneration()
     this.notify()
   }

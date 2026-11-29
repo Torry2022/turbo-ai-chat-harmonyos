@@ -1,7 +1,11 @@
+import { colorForAvailableMemory } from '../utils/runtimeStatColors'
 import { EmbeddingModels } from './EmbeddingModels'
 import { EMPTY_RUNTIME_STATS, RuntimeStats } from '../models/RuntimeStats'
 import { RuntimeStatsService } from '../services/RuntimeStatsService'
-import { LOCAL_BENCHMARK_OUTPUT_LIMIT, LOCAL_BENCHMARK_RUNS, LocalBenchmarkResult } from '../services/LocalModelBenchmark'
+import {
+  benchmarkDate, benchmarkMemory, benchmarkRate, benchmarkTime,
+  LOCAL_BENCHMARK_OUTPUT_LIMIT, LOCAL_BENCHMARK_RUNS, LocalBenchmarkResult
+} from '../services/LocalModelBenchmark'
 import { LAYA_MODEL_ID } from '../models/LayaModelConfig'
 import { RerankerModels } from './RerankerModels'
 import { InputFieldStyle, ParameterSliderStyle } from './ControlStyles'
@@ -44,6 +48,7 @@ export struct ModelTab {
   @Prop decisionReady: boolean = false
   @Prop decisionStatus: string = '未安装'
   onDecisionTrial: () => void = () => {}
+  onTrialHistory: () => void = () => {}
   onDragStateChange: (dragging: boolean) => void = (_dragging: boolean) => {}
   @State sliderMaxNewTokens: number = DEFAULT_MAX_NEW_TOKENS
   @State sliderTemperature: number = DEFAULT_TEMPERATURE
@@ -400,24 +405,36 @@ export struct ModelTab {
   @Builder
   private ModelListCard() {
     Column({ space: 10 }) {
-      this.SectionTitle('模型列表')
-      ModelTypeSelector({
-        selected: this.viewModel.modelPageCategory,
-        showReranker: true,
-        onChange: (type: ModelType): void => {
-          this.cancelModelDrag()
-          if (type === 'chat' || type === 'decision' || type === 'rerank' || type === 'embedding') this.viewModel.updateModelPageCategory(type)
-        }
-      })
-      .width('100%')
-      Text(this.viewModel.modelPageCategory === 'decision' ?
-        '加载后可点“进入决策”试用；在“API 服务”页开启服务后，可按调用说明从其他应用发起决策请求。' :
-        this.viewModel.modelPageCategory === 'embedding' ?
-          '将文本转换为向量。在“API 服务”页开启服务后，可按调用说明从其他应用提交文本。' :
-        this.viewModel.modelPageCategory === 'rerank' ?
-          '加载模型后，在“API 服务”页开启服务，并按调用说明提交查询和待排序文本。' :
-          '各类模型独立加载，切换分类不影响已加载模型。')
-        .fontSize(11).lineHeight(17).fontColor($r('app.color.text_muted')).width('100%')
+      Column({ space: 8 }) {
+        Row() {
+          Text('模型列表').fontSize(16).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_title')).layoutWeight(1)
+          if (this.viewModel.modelPageCategory === 'chat') {
+            Button('试跑记录', { type: ButtonType.Normal })
+              .fontSize(13).fontColor($r('app.color.link')).backgroundColor(Color.Transparent)
+              .height(28).padding({ left: 8, right: 8 }).hoverEffect(HoverEffect.Auto)
+              .onClick(() => this.onTrialHistory())
+              .id('open-model-trial-history')
+          }
+        }.width('100%').height(28)
+        ModelTypeSelector({
+          selected: this.viewModel.modelPageCategory,
+          showReranker: true,
+          onChange: (type: ModelType): void => {
+            this.cancelModelDrag()
+            if (type === 'chat' || type === 'decision' || type === 'rerank' || type === 'embedding') this.viewModel.updateModelPageCategory(type)
+          }
+        })
+        .width('100%')
+        Text(this.viewModel.modelPageCategory === 'decision' ?
+          '加载后可点“进入决策”试用；在“API 服务”页开启服务后，可按调用说明从其他应用发起决策请求。' :
+          this.viewModel.modelPageCategory === 'embedding' ?
+            '将文本转换为向量。在“API 服务”页开启服务后，可按调用说明从其他应用提交文本。' :
+          this.viewModel.modelPageCategory === 'rerank' ?
+            '加载模型后，在“API 服务”页开启服务，并按调用说明提交查询和待排序文本。' :
+            '各类模型独立加载，切换分类不影响已加载模型。')
+          .fontSize(11).lineHeight(17).fontColor($r('app.color.text_muted')).width('100%')
+      }.width('100%')
       if (this.viewModel.modelPageCategory === 'decision') {
         this.DecisionModelCard()
       } else if (this.viewModel.modelPageCategory === 'embedding') {
@@ -1142,35 +1159,28 @@ export struct ModelTab {
   }
 
   @Builder
-  private BenchmarkMetric(label: string, value: string) {
+  private ModelSummaryMetric(label: string, value: string, color: ResourceColor) {
     Column({ space: 3 }) {
-      Text(value).fontSize(16).fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_body'))
-      Text(label).fontSize(11).fontColor($r('app.color.text_stat_label'))
+      Text(label).fontSize(11).fontColor($r('app.color.text_stat_label')).width('100%')
+      Text(value).fontSize(16).fontWeight(FontWeight.Medium).fontColor(color)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
     }.alignItems(HorizontalAlign.Start).layoutWeight(1)
   }
 
   @Builder
   private LocalBenchmarkResults(result: LocalBenchmarkResult) {
-    Column({ space: 10 }) {
-      Row({ space: 10 }) {
-        Text('上次测速').layoutWeight(1).fontSize(12).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_secondary'))
-        Text(this.benchmarkDate(result.completedAt)).fontSize(11).fontColor($r('app.color.text_muted'))
-        Text(`${result.threads} 线程`).fontSize(11).fontColor($r('app.color.text_muted'))
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text('上次试跑').fontSize(12).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+        Text(benchmarkDate(result.completedAt)).fontSize(11).fontColor($r('app.color.text_muted')).maxLines(1)
+        this.CapabilityTag(`${result.threads} 线程`, $r('app.color.text_secondary'), $r('app.color.control_track'))
       }.width('100%')
       Row({ space: 12 }) {
-        this.BenchmarkMetric('首段等待中位数', this.benchmarkTime(result.runs.map((run) => run.firstOutputMs)))
-        this.BenchmarkMetric('预填充中位数', this.benchmarkTime(result.runs.map((run) => run.prefillMs)))
-      }.width('100%').alignItems(VerticalAlign.Top)
-      Row({ space: 12 }) {
-        this.BenchmarkMetric('解码中位数', this.benchmarkTime(result.runs.map((run) => run.decodeMs)))
-        this.BenchmarkMetric('常驻内存采样峰值',
-          result.peakRssBytes > 0 ? `${(result.peakRssBytes / 1048576).toFixed(0)} MB` : '未取得')
-      }.width('100%').alignItems(VerticalAlign.Top)
-      Row({ space: 12 }) {
-        this.BenchmarkMetric('输入 Token', this.benchmarkTokens(result.runs.map((run) => run.inputTokens)))
-        this.BenchmarkMetric('输出 Token', this.benchmarkTokens(result.runs.map((run) => run.outputTokens)))
+        this.ModelSummaryMetric('首段等待', benchmarkTime(result.runs.map(run => run.firstOutputMs)),
+          $r('app.color.text_title'))
+        this.ModelSummaryMetric('生成速度', benchmarkRate(result), $r('app.color.text_title'))
+        this.ModelSummaryMetric('内存峰值', benchmarkMemory(result), $r('app.color.text_title'))
       }.width('100%').alignItems(VerticalAlign.Top)
     }.width('100%')
   }
@@ -1181,28 +1191,32 @@ export struct ModelTab {
       Divider().color($r('app.color.divider')).opacity(0.6)
       Row({ space: 12 }) {
         Column({ space: 3 }) {
-          Text(`固定文本，预热 1 次，测量 ${LOCAL_BENCHMARK_RUNS} 次`)
-            .fontSize(11).fontColor($r('app.color.text_muted')).width('100%')
+          Text(this.viewModel.localBenchmarkMessage ||
+            `固定提示词，预热 1 次，试跑 ${LOCAL_BENCHMARK_RUNS} 次`)
+            .fontSize(11).lineHeight(15).height(15).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontColor(this.viewModel.localBenchmarkMessage.length > 0 ?
+              $r('app.color.text_secondary') : $r('app.color.text_muted')).width('100%')
+            .id('model-trial-status')
           Text(`每次最多生成 ${LOCAL_BENCHMARK_OUTPUT_LIMIT} 个 Token`)
-            .fontSize(11).fontColor($r('app.color.text_muted')).width('100%')
+            .fontSize(11).lineHeight(15).height(15).maxLines(1)
+            .fontColor($r('app.color.text_muted')).width('100%')
         }.layoutWeight(1)
         if (this.viewModel.localBenchmarkRunning) {
-          Button('停止测速', { type: ButtonType.Normal }).attributeModifier(new CompactActionStyle())
+          Button('停止试跑', { type: ButtonType.Normal }).attributeModifier(new CompactActionStyle())
             .onClick(() => this.viewModel.stopLocalBenchmark())
         } else {
-          Button(this.viewModel.localBenchmarkResult === undefined ? '开始测速' : '重新测速', { type: ButtonType.Normal })
+          Button(this.viewModel.localBenchmarkResult === undefined ? '开始试跑' : '再次试跑', { type: ButtonType.Normal })
             .attributeModifier(new CompactActionStyle())
             .enabled(this.viewModel.canReleaseLoadedModels())
             .onClick(() => { this.viewModel.startLocalBenchmark() })
         }
       }.width('100%')
-      if (this.viewModel.localBenchmarkMessage.length > 0) {
-        Text(this.viewModel.localBenchmarkMessage)
-          .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
-      }
       if (this.viewModel.localBenchmarkResult !== undefined &&
         this.viewModel.localBenchmarkResult.runs.length === LOCAL_BENCHMARK_RUNS) {
-        this.LocalBenchmarkResults(this.viewModel.localBenchmarkResult)
+        ForEach([this.viewModel.localBenchmarkResult], (result: LocalBenchmarkResult) => {
+          this.LocalBenchmarkResults(result)
+        }, (result: LocalBenchmarkResult) => String(result.completedAt))
       }
     }
     .width('100%')
@@ -1210,34 +1224,21 @@ export struct ModelTab {
     .transition(TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }))
   }
 
-  private benchmarkDate(completedAt: number): string {
-    const date = new Date(completedAt)
-    return `${date.getMonth() + 1}/${date.getDate()} ${date.toTimeString().slice(0, 5)}`
-  }
-
-  private benchmarkTime(values: number[]): string {
-    const sorted = values.sort((left, right) => left - right)
-    return `${sorted[Math.floor(sorted.length / 2)].toFixed(0)} ms`
-  }
-
-  private benchmarkTokens(values: number[]): string {
-    return values.every((value: number) => value === values[0]) ? `${values[0]}` : values.join(' / ')
-  }
-
   @Builder
   private LoadedModelsCard() {
     Column({ space: 12 }) {
-      this.SectionTitle('已加载模型')
-      ForEach(this.viewModel.loadedModelEntries(), (entry: LoadedModelEntry) => {
-        Column({ space: 12 }) {
-          Row({ space: 12 }) {
-            Column({ space: 3 }) {
-              Text(entry.category).fontSize(12).fontColor($r('app.color.text_muted')).width('100%')
-              Text(entry.name).fontSize(14).fontColor($r('app.color.text_body'))
+      this.SectionTitle('当前已加载')
+      ForEach(this.viewModel.loadedModelEntries(), (entry: LoadedModelEntry, index: number) => {
+        Column({ space: 10 }) {
+          if (index > 0) Divider().color($r('app.color.divider')).opacity(0.6)
+          Row({ space: 10 }) {
+            Column({ space: 4 }) {
+              Text(entry.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_body'))
                 .maxLines(1).textOverflow({ overflow: TextOverflow.MARQUEE }).width('100%')
-            }.layoutWeight(1)
+              this.CapabilityTag(entry.category, $r('app.color.tag_blue_text'), $r('app.color.tag_blue_background'))
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             if (entry.type === 'chat' && this.viewModel.modelPageCategory === 'chat') {
-              Button(this.viewModel.showLocalBenchmark() ? '收起测速' : '本机测速', { type: ButtonType.Normal })
+              Button(this.viewModel.showLocalBenchmark() ? '收起试跑' : '试跑模型', { type: ButtonType.Normal })
                 .attributeModifier(new CompactActionStyle())
                 .enabled(!this.viewModel.localBenchmarkRunning)
                 .onClick(() => {
@@ -1256,8 +1257,12 @@ export struct ModelTab {
           }
         }.width('100%').clip(true)
       }, (entry: LoadedModelEntry) => `${entry.type}-${entry.name}`)
-      Text(`应用内存 ${this.resourceStats.appRss}，系统 ${this.resourceStats.systemMemAvailable}`)
-        .fontSize(12).lineHeight(18).fontColor($r('app.color.text_muted')).width('100%')
+      Divider().color($r('app.color.divider')).opacity(0.6)
+      Row({ space: 12 }) {
+        this.ModelSummaryMetric('应用内存', this.resourceStats.appRss, $r('app.color.text_title'))
+        this.ModelSummaryMetric('系统可用内存', this.resourceStats.systemMemAvailable.split(' 可用')[0],
+          colorForAvailableMemory(this.resourceStats.systemMemAvailable, $r('app.color.text_title')))
+      }.width('100%')
     }.width('100%').padding(12).backgroundColor($r('app.color.card')).borderRadius($r('app.float.card_radius'))
   }
 
