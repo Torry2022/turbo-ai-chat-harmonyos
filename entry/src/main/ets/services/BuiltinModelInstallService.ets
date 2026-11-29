@@ -248,9 +248,13 @@ export class BuiltinModelInstallService {
         'Accept-Encoding': 'identity'
       }
       const pinned = /\/resolve\/[0-9a-f]{40}\//i.test(file.url)
+      // A pinned file with a trusted digest can verify bytes across CDN replicas with different ETags.
+      const useDigestForIdentity = pinned && file.sha256 !== undefined
       const useRange = start === 0 || pinned || checkpoint.validator.length > 0
       if (useRange) headers.Range = `bytes=${start}-${end}`
-      if (start > 0 && checkpoint.validator.length > 0) headers['If-Range'] = checkpoint.validator
+      if (start > 0 && !useDigestForIdentity && checkpoint.validator.length > 0) {
+        headers['If-Range'] = checkpoint.validator
+      }
       request.on('headersReceive', headersCallback)
       request.on('dataReceive', dataCallback)
       try {
@@ -268,7 +272,7 @@ export class BuiltinModelInstallService {
             receivedBytes !== Number(range[2]) - start + 1) {
             throw new Error(`${file.relativePath} 续传范围或长度不匹配`)
           }
-          if (checkpoint.validator.length > 0 && checkpoint.validator !== validator) {
+          if (!useDigestForIdentity && checkpoint.validator.length > 0 && checkpoint.validator !== validator) {
             throw new Error(`${file.relativePath} 远端文件已变化，请重新下载`)
           }
         } else if (code !== 200 || receivedBytes !== file.sizeBytes) {

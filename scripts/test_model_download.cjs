@@ -139,6 +139,25 @@ function checkpoint(target, file, bytes = 4, validator = '"v1"') {
     assert.equal(requests[0].options.header.Range, 'bytes=4-7');
     assert.equal(requests[0].options.header['If-Range'], '"v1"');
   });
+  for (const body of ['EFGH', 'WXYZ']) {
+    await check('a pinned digest guards a resumed range with a different CDN ETag: ' + body,
+      async ({ target, file, download }) => {
+        file.url = pinned;
+        file.sha256 = createHash('sha256').update('ABCDEFGH').digest('hex');
+        checkpoint(target, file)
+        reply = { code: 206, headers: { 'Content-Range': 'bytes 4-7/8', ETag: '"another-cdn"' }, body };
+        if (body === 'EFGH') {
+          await download();
+          assert.equal(fs.readFileSync(target, 'utf8'), 'ABCDEFGH');
+        } else {
+          await assert.rejects(download, /SHA-256/);
+          assert.equal(fs.statSync(target).size, 0);
+          assert.equal(fs.existsSync(target + '.meta'), false);
+        }
+        assert.equal(requests[0].options.header.Range, 'bytes=4-7');
+        assert.equal(requests[0].options.header['If-Range'], undefined);
+      });
+  }
   for (const range of ['bytes 0-3/8', 'bytes 4-7/9', 'bytes 4-6/8', '']) {
     await check('rejects wrong or absent Content-Range ' + range, async ({ target, file, download }) => {
       checkpoint(target, file);
