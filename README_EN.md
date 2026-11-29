@@ -397,6 +397,20 @@ At the output limit, Chat Completions returns `finish_reason: length`, while Res
 
 </details>
 
+### Use the API over USB when the device is offline
+
+With a USB debugging connection, a computer can call the API even when the device lacks internet access or a LAN address. Start the API service on the device and load the model you need. This example forwards port `18080` on the computer to port `8080` on the device. Replace the second port if the app uses a different one.
+
+```sh
+hdc list targets
+hdc -t DEVICE_ID fport tcp:18080 tcp:8080
+curl -f -H "Authorization: Bearer ${TURBO_API_KEY}" http://127.0.0.1:18080/v1/models
+```
+
+Replace `DEVICE_ID` with the USB device identifier. These commands use Bash. In PowerShell, use `curl.exe` and `$env:TURBO_API_KEY`. Supply your locally stored API key when authentication is enabled. Otherwise, omit the header. Use `http://127.0.0.1:18080` as the base URL on the computer. For image input on an offline device, use a Base64 data URI.
+
+Run `hdc fport ls` to inspect the rule and `hdc -t DEVICE_ID fport rm tcp:18080 tcp:8080` to remove it when finished. See the [device operations guide](docs/agent-device-guide.md) for model transfer and installation.
+
 ### Runtime status
 
 `GET /turbo/runtime` exposes CPU, memory, temperature, threads, storage and chat-model state using the same server authentication. It remains available during generation without opening the Monitor page. It also exposes the latest API chat generation configuration and timings without conversation content. Numeric fields have explicit units and sample timestamps; see the [runtime API reference](docs/runtime-api_EN.md). Both the Monitor page and chat memory indicator use RSS (resident memory).
@@ -423,6 +437,8 @@ H2O-Lightning supports model packages retaining only the 255 candidate-label out
 
 ## Install from HAP
 
+See the [device operations guide](docs/agent-device-guide.md) for automated setup and device operation.
+
 [Releases](https://github.com/Torry2022/turbo-ai-chat-harmonyos/releases) provide signed HAPs (only for devices included in the current profile). Install via hdc:
 
 Each Release also provides a ZIP containing the HAP, `LICENSE`, and `NOTICE`. Extract the ZIP before installing its HAP. Packages do not include model weights.
@@ -442,11 +458,11 @@ The recommended path is to install models from the in-app Model Gallery. Convers
 - **Model Gallery**: browse and download conversation, decision, embedding or reranking models, starting in the category selected on the Model tab. Cards use two columns in wide windows and one column on phones and in narrow windows. Conversation and embedding models come from the official MNN gallery, with bge-small-zh-v1.5 retained as a supplemental embedding source. Qwen3-Reranker models come from the MNN organization on ModelScope, and Laya and H2O-Lightning are provided for decisions. The conversation catalog filters out embedding, safety-classification, pretrained completion and other non-conversation models. Package versions with confirmed configuration problems are rejected with an explanation before weights are downloaded. Before downloading weights, the app validates the configuration and pins the file revision. Cached and bundled catalogs remain available offline. Capability tags support filtering; they do not mean every listed model has been tested in this app on a device. Card summaries update from a separate online description file and are cached with the gallery; models without a curated entry keep their default description.
 - **Folder import**: select a complete MNN model directory through the system picker. The app checks available storage, then copies and validates the files without changing the source directory. If the picker cannot open, retry or use zip import.
 - **Zip import**: select a ZIP containing a complete MNN model directory. The app checks space for the staging copy; extraction needs additional space. Error messages identify the failed stage: copying, extraction, validation, or saving. The app does not impose a 2 GB limit, but large imports still depend on system support and available storage.
-- **Manual directory push**: useful for large models, offline imports, or when zip import fails; push the directory and scan it from the Model tab.
+- **Manual push for chat models**: useful for large models, offline imports, or when ZIP import fails. Push the directory, then scan it under Model Management.
 
-### Manual Model Push
+### Manually Push Chat Models
 
-Use the following `hdc` commands to import a complete model directory from a computer.
+The app can scan and register pushed directories for chat models only. Copying the files for H2O or other decision models, embedding models, or reranking models does not add them to the list. Install those models from the Model Gallery first. The built-in Laya model has a dedicated directory for offline setup. See the [device operations guide](docs/agent-device-guide.md#内置-laya-的固定目录).
 
 The model directory must be in **MNN format** — exported via MNN `llmexport.py` from HuggingFace weights, containing `config.json`, `llm_config.json`, tokenizer file, `llm.mnn`, `llm.mnn.weight`, etc. Original HuggingFace safetensors, GGUF, and MLX weights cannot be used directly.
 
@@ -479,12 +495,12 @@ To register a pushed model as an imported model:
 4. Verify the directory on the device:
 
    ```sh
-   hdc shell "ls -la /data/app/el2/100/base/com.torry.turbochat/haps/entry/files/model-imports/Qwen3-4B-Instruct-2507-MNN"
+   hdc shell -b com.torry.turbochat ls -la data/storage/el2/base/haps/entry/files/model-imports/Qwen3-4B-Instruct-2507-MNN
    ```
 
    The directory should contain `config.json`, `llm_config.json`, `llm.mnn`, `llm.mnn.weight`, and tokenizer files.
 
-5. Open the app → Model tab → expand "Model Management".
+5. On the Models page, select the chat category and scroll to Model Management.
 6. Tap "Scan pushed directory". The app checks the configuration, weights, and chat template, then adds compatible models to the list.
 7. Select the new imported model from the model list and load it.
 

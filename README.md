@@ -397,6 +397,20 @@ PC/二合一设备在 API 服务开启或模型执行任务时，按需申请系
 
 </details>
 
+### 设备离线时通过 USB 使用 API
+
+如果设备无法连接互联网或没有局域网地址，可以通过 USB 调试连接，从电脑调用设备上的 API。先在设备的「API 服务」页开启服务，并加载所需模型。下面把电脑的 `18080` 端口转发到设备的 `8080`，右侧端口按服务页实际配置替换。
+
+```sh
+hdc list targets
+hdc -t DEVICE_ID fport tcp:18080 tcp:8080
+curl -f -H "Authorization: Bearer ${TURBO_API_KEY}" http://127.0.0.1:18080/v1/models
+```
+
+将 `DEVICE_ID` 换成 USB 设备标识。示例使用 Bash，PowerShell 使用 `curl.exe` 和 `$env:TURBO_API_KEY`。服务开启鉴权时使用本机保存的 API Key，未开启时可省略请求头。后续 API 调用使用电脑端地址 `http://127.0.0.1:18080`。断网时的图片请求可直接传 Base64 数据 URI。
+
+用 `hdc fport ls` 查看规则，使用完毕运行 `hdc -t DEVICE_ID fport rm tcp:18080 tcp:8080` 删除本次规则。模型离线推送和安装见[设备操作指南](docs/agent-device-guide.md)。
+
 ### 运行状态
 
 `GET /turbo/runtime` 返回 CPU、内存、温度、线程、存储占用和聊天模型状态，沿用服务鉴权，生成期间也可查询，无需打开监控页。数值均带明确单位和采样时间；监控页和聊天状态栏的应用内存统一采用 RSS（常驻内存）。接口也提供最近一次 API 对话生成的参数与耗时记录，不含对话正文。字段与示例见[运行状态 API](docs/runtime-api.md)。
@@ -423,6 +437,8 @@ H2O-Lightning 支持只保留 255 个候选标签输出的模型包，可降低�
 
 ## 从 HAP 直接安装
 
+使用自动化工具安装或操作设备时，可查阅[设备操作指南](docs/agent-device-guide.md)。
+
 [Releases](https://github.com/Torry2022/turbo-ai-chat-harmonyos/releases) 提供签名 HAP（仅限当前 profile 内设备）。使用 hdc 安装：
 
 Release 同时提供包含 HAP、`LICENSE` 与 `NOTICE` 的 ZIP 包；使用 ZIP 时先解压再安装其中的 HAP。安装包不包含模型权重。
@@ -442,11 +458,11 @@ hdc install -r turbo-ai-chat-harmonyos-vX.Y.Z-signed.hap
 - **模型广场**：按对话、决策、向量或重排分类浏览并下载模型，默认打开模型页当前分类。宽窗口采用双列卡片，手机及窄窗口使用单列。对话与向量模型接入 MNN 官方广场，向量分类另保留 bge-small-zh-v1.5 补充源；重排模型从魔搭 MNN 组织获取 Qwen3-Reranker，决策模型提供 Laya 和 H2O-Lightning。对话目录会过滤向量、内容安全、预训练文本补全等其他用途的条目；已确认配置异常的包版本会在下载权重前给出原因。下载前读取并校验模型配置，固定文件版本；网络不可用时保留缓存及内置目录。目录中的能力标签用于筛选，不代表所有模型均已通过本 App 的实机验证。卡片简介由独立的在线描述文件维护，随广场刷新并缓存；未收录的模型使用默认描述。
 - **选择文件夹导入**：通过系统选择器选择一个完整 MNN 模型目录。App 会检查可用存储空间，将文件复制到沙箱并校验，不修改原目录；若无法打开选择器，可重试或改用压缩包导入。
 - **导入 zip**：选择结构完整的 MNN 模型目录压缩包。导入前检查暂存空间，解压仍需额外空间；失败提示区分复制、解压、校验与保存阶段。ZIP 导入没有固定的 2 GB 大小限制，实际可导入大小取决于系统支持和可用存储空间。
-- **手动推送目录**：适合大模型、离线导入或 zip 导入失败时使用，推送后在模型页扫描注册。
+- **手动推送对话模型**：适合大模型、离线导入或 ZIP 导入失败时使用。推送后在模型页的「模型管理」中扫描注册。
 
-### 手动推送模型目录
+### 手动推送对话模型目录
 
-需要从电脑导入完整模型目录时，可使用以下 `hdc` 命令。
+只有对话模型支持将目录推到设备后，在 App 内扫描并注册。H2O 等决策模型、向量模型和重排模型仅复制文件不会出现在列表中，请先在模型广场下载安装。内置 Laya 单独识别固定目录，见[设备操作指南](docs/agent-device-guide.md#内置-laya-的固定目录)。
 
 推送的模型目录必须是 **MNN 格式**，即通过 MNN `llmexport.py` 从 HuggingFace 权重导出的目录，包含 `config.json`、`llm_config.json`、tokenizer 文件、`llm.mnn`、`llm.mnn.weight` 等。原始 HuggingFace safetensors、GGUF、MLX 权重不能直接使用。
 
@@ -481,12 +497,12 @@ hdc file send -b com.torry.turbochat Qwen3-4B-Instruct-2507-MNN /data/storage/el
 4. 查看真机沙箱中的目录结构，确认关键文件完整：
 
    ```sh
-   hdc shell "ls -la /data/app/el2/100/base/com.torry.turbochat/haps/entry/files/model-imports/Qwen3-4B-Instruct-2507-MNN"
+   hdc shell -b com.torry.turbochat ls -la data/storage/el2/base/haps/entry/files/model-imports/Qwen3-4B-Instruct-2507-MNN
    ```
 
    目录中应能看到 `config.json`、`llm_config.json`、`llm.mnn`、`llm.mnn.weight` 和 tokenizer 文件。
 
-5. 打开 App → 模型页 → 展开“模型管理”。
+5. 在模型页选择「对话」，往下找到「模型管理」。
 6. 点击“扫描已推送目录”。App 会检查目录中的配置、权重和对话模板，将兼容的模型加入列表。
 7. 在模型列表中选择新增的导入模型并加载。
 
