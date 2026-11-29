@@ -1,0 +1,21 @@
+Turbo AI Chat
+
+This project is derived from Turbo1123/turbo-ai-chat-harmonyos:
+https://github.com/Turbo1123/turbo-ai-chat-harmonyos
+
+The upstream baseline is commit f946a842c371fd2d00e0e33369ae8efc7b564474.
+This repository contains substantial subsequent modifications. See README.md,
+MODIFICATIONS.md, and the Git history for provenance and change details.
+
+This project includes a staged HarmonyOS arm64 MNN runtime binary and minimal
+MNN headers for demo build convenience. MNN is developed by Alibaba and is
+licensed under the Apache License 2.0. See https://github.com/alibaba/MNN.
+
+The recommended built-in MNN model weights are not included in this repository.
+Download them from ModelScope:
+https://modelscope.cn/models/MNN/gemma-4-E2B-it-MNN
+https://modelscope.cn/models/MNN/MiniCPM5-1B-MNN
+https://modelscope.cn/models/MNN/Qwen3-4B-Instruct-2507-MNN
+
+The MNN tokenizer includes utf8proc under its MIT and Unicode data licenses.
+The full license and copyright notices are in third_party/mnn/utf8proc/LICENSE.md.

@@ -8,15 +8,18 @@ const source = fs.readFileSync(path.join(__dirname, '../entry/src/main/ets/pages
   .replace(/\r\n/g, '\n').replace('struct Index', 'class Index');
 const ast = ts.createSourceFile('Index.ts', source, ts.ScriptTarget.Latest, true);
 const page = ast.statements.find(ts.isClassDeclaration);
-const names = ['modalFocusId', 'updateModalFocus', 'finishLaunch'];
+const names = ['modalFocusId', 'updateModalFocus', 'finishLaunch',
+  'showMenuInfo', 'switchHelpPage', 'closeHelpDialog', 'backHelpDialog'];
 const methods = page.members.filter(member => names.includes(member.name?.text)).map(member => member.getText(ast));
 assert.equal(methods.length, names.length);
 const pending = new Map();
 let nextTimer = 0;
 const calls = [];
 const animations = [];
+const frames = [];
 let completedLaunches = 0;
-const context = { exports: {}, DIALOG_MOTION_DURATION: 200, Curve: { EaseOut: 'ease-out' },
+const context = { exports: {}, DIALOG_MOTION_DURATION: 200, Curve: { EaseIn: 'ease-in', EaseOut: 'ease-out' },
+  StreamingDisplayFrame: class { constructor(callback) { this.callback = callback; } },
   themeService: { finishLaunch: () => { completedLaunches++; } },
   setTimeout: (callback, delay) => { const id = ++nextTimer; pending.set(id, { callback, delay }); return id; },
   clearTimeout: id => pending.delete(id) };
@@ -26,9 +29,10 @@ vm.runInNewContext(ts.transpileModule(`export class FocusPage { ${methods.join('
 const instance = new context.exports.FocusPage();
 Object.assign(instance, { viewModel: { knowledgeConfirmAction: '' }, focusScope: '', focusTimer: -1, showLaunch: true,
   launchOpacity: 1, launchExiting: false,
-  apiUsageMode: '', helpDialog: '', showSettings: false, showLayaDecision: false });
+  apiUsageMode: '', helpDialog: '', helpOpenedFromSettings: false, helpContentOpacity: 1, helpPageChanging: false, showLayaDecision: false });
 instance.getUIContext = () => ({
   animateTo: (options, change) => { animations.push(options); change(); },
+  postFrameCallback: frame => { frames.push(frame.callback); },
   getFocusController: () => ({
     clearFocus: () => calls.push('root'), requestFocus: id => calls.push(id)
   })
@@ -63,12 +67,45 @@ assert.equal([...pending.values()][0].delay, 220);
 flush();
 assert.equal(calls.at(-1), 'root', 'Closing a dialog cannot restore a previously focused text editor');
 assert.equal(instance.dialogExitBlocking, false);
-instance.showSettings = true;
+instance.helpDialog = 'settings';
 instance.updateModalFocus();
-instance.showSettings = false;
+instance.helpDialog = '';
 instance.apiUsageMode = 'overview';
 instance.updateModalFocus(); flush();
 assert.equal(calls.at(-1), 'api-usage-dialog', 'Pending focus follows the current dialog');
+instance.apiUsageMode = '';
+instance.helpDialog = 'settings';
+const settingsFocus = instance.modalFocusId();
+function finishHelpTransition(from, to) {
+  assert.equal(instance.helpDialog, from, 'Keep the current page while its content fades');
+  assert.equal(instance.helpContentOpacity, 0.1);
+  assert.equal(animations.at(-1).duration, 80);
+  animations.at(-1).onFinish();
+  assert.equal(instance.helpDialog, to);
+  assert.equal(instance.helpContentOpacity, 0.1, 'Switch layout before revealing the next page');
+  frames.shift()();
+  assert.equal(animations.at(-1).duration, 150);
+  assert.equal(instance.helpContentOpacity, 1);
+  animations.at(-1).onFinish();
+}
+instance.showMenuInfo(true);
+finishHelpTransition('settings', 'about');
+assert.equal(instance.modalFocusId(), settingsFocus, 'Settings and About share a focus scope');
+instance.switchHelpPage('licenses');
+finishHelpTransition('about', 'licenses');
+instance.switchHelpPage('license');
+finishHelpTransition('licenses', 'license');
+instance.backHelpDialog();
+finishHelpTransition('license', 'licenses');
+instance.backHelpDialog();
+finishHelpTransition('licenses', 'about');
+instance.backHelpDialog();
+finishHelpTransition('about', 'settings');
+instance.backHelpDialog();
+assert.equal(instance.helpDialog, '');
+instance.showMenuInfo(true);
+instance.backHelpDialog();
+assert.equal(instance.helpDialog, '', 'About opened directly closes from the overview');
 assert(source.includes(".focusable(!this.showLaunch && !this.dialogExitBlocking && this.modalFocusId() === 'app-content')"));
 console.log('PASS startup and dialog exit avoid input focus, user input and modal focus remain available');
 

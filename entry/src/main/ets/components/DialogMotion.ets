@@ -9,6 +9,10 @@ export function dialogScale(): TransitionEffect {
     .animation({ duration: DIALOG_MOTION_DURATION, curve: Curve.EaseOut })
 }
 
+export function compactDialogWidth(width: number): number {
+  return Math.max(1, Math.min(480, width - 32))
+}
+
 export function largeDialogHeight(width: number, height: number): number {
   return Math.max(1, Math.min(width < 600 ? 640 : 800, height * (width < 600 ? 0.78 : 0.85)))
 }

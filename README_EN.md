@@ -585,4 +585,4 @@ MNN Runtime and model weights follow their respective upstream licenses or model
 
 ## Acknowledgments
 
-Thanks to Turbo1123 for open-sourcing the original Turbo AI Chat project, which provided the starting point for this application's continued development. [Original repository](https://github.com/Turbo1123/turbo-ai-chat-harmonyos)
+Thanks to [Turbo1123](https://github.com/Turbo1123) for open-sourcing the original [Turbo AI Chat](https://github.com/Turbo1123/turbo-ai-chat-harmonyos) project, which provided the starting point for this application's continued development.

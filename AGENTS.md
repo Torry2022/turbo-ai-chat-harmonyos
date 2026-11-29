@@ -70,6 +70,13 @@ Do not describe the app as cloud AI or assume server-side inference unless the u
 - If building or installing is required, use the project's DevEco/HarmonyOS workflow. The user often tests on a real device.
 - Do not assume the app should auto-load a model on startup; current behavior may intentionally show a load dialog without auto-loading for easier debugging.
 
+## Dialog Sizing
+
+- Use `largeDialogHeight` in `DialogMotion.ets` for large workspaces that need a stable canvas across views, such as the Model Gallery, decision trial, trial records and share previews. Use the same height for the license text reader.
+- Size short dialogs to their content. Settings, the About overview, the open-source notices list, confirmations and simple progress dialogs should remain compact. Keep the title and primary controls visible when the content needs to scroll.
+- Use `compactDialogWidth` for Settings, About and the open-source notices list. Give the license text reader its own reading width.
+- Check the initial and expanded states on a phone and in a wide window when changing dialog layout. Keep the outer height stable across views in large workspaces. When compact dialogs switch pages, keep the scrim in place and favor a brief content fade over an animated resize. Reserve space for transient status text so it does not push controls around.
+
 ## Git Rules
 
 - Do not revert user changes.

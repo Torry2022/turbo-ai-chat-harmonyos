@@ -7,40 +7,50 @@ export struct AppHeader {
   @Prop actionLabel: string = ''
   @Prop actionEnabled: boolean = true
   @Prop compact: boolean = false
+  @Prop showAboutInAppMenu: boolean = false
   onSettings: () => void = () => {}
+  onAbout: () => void = () => {}
   onNewChat: () => void = () => {}
   onAction: () => void = () => {}
 
   @Builder
-  private SettingsMenu() {
-    Menu() {
-      MenuItem() {
-        Row({ space: 10 }) {
-          SymbolGlyph($r('sys.symbol.gearshape'))
-            .fontSize(20)
-            .fontColor([$r('app.color.text_secondary')])
-          Text('设置')
-            .fontSize(14)
-            .fontColor($r('app.color.text_title'))
-        }
-        .height(40)
-        .width('100%')
-        .padding({ left: 10, right: 10 })
+  private AppMenuItem(label: string, icon: Resource, action: () => void) {
+    MenuItem() {
+      Row({ space: 10 }) {
+        SymbolGlyph(icon)
+          .fontSize(20)
+          .fontColor([$r('app.color.text_secondary')])
+        Text(label)
+          .fontSize(14)
+          .fontColor($r('app.color.text_title'))
       }
-      .backgroundColor(Color.Transparent)
-      .borderRadius(6)
-      .stateStyles({
-        normal: {
-          .backgroundColor(Color.Transparent)
-        },
-        pressed: {
-          .backgroundColor($r('app.color.selected_background'))
-        },
-        clicked: {
-          .backgroundColor($r('app.color.selected_background'))
-        }
-      })
-      .onClick(() => this.onSettings())
+      .height(40)
+      .width('100%')
+      .padding({ left: 10, right: 10 })
+    }
+    .backgroundColor(Color.Transparent)
+    .borderRadius(6)
+    .stateStyles({
+      normal: {
+        .backgroundColor(Color.Transparent)
+      },
+      pressed: {
+        .backgroundColor($r('app.color.selected_background'))
+      },
+      clicked: {
+        .backgroundColor($r('app.color.selected_background'))
+      }
+    })
+    .onClick(action)
+  }
+
+  @Builder
+  private AppMenu() {
+    Menu() {
+      this.AppMenuItem('设置', $r('sys.symbol.gearshape'), () => this.onSettings())
+      if (this.showAboutInAppMenu) {
+        this.AppMenuItem('关于', $r('sys.symbol.info_circle'), () => this.onAbout())
+      }
     }
     .width(156)
     .borderRadius($r('app.float.button_radius'))
@@ -61,7 +71,7 @@ export struct AppHeader {
         .padding(0)
         .backgroundColor(Color.Transparent)
         .accessibilityText('打开应用菜单')
-        .bindMenu(this.SettingsMenu, {
+        .bindMenu(this.AppMenu, {
           backgroundColor: $r('app.color.dialog'),
           backgroundBlurStyle: BlurStyle.NONE,
           borderRadius: $r('app.float.button_radius'),

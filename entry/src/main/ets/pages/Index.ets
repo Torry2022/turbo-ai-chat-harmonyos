@@ -7,7 +7,7 @@ import { KeyCode } from '@kit.InputKit'
 import { curves, FrameCallback, KeyboardAvoidMode, window } from '@kit.ArkUI'
 import { AppHeader } from '../components/AppHeader'
 import { DesktopTitleBar } from '../components/DesktopTitleBar'
-import { DesktopHelpDialog } from '../components/DesktopHelpDialog'
+import { DesktopHelpDialog, HelpDialogPage } from '../components/DesktopHelpDialog'
 import { ApiServerTab } from '../components/ApiServerTab'
 import { ApiUsageDialog } from '../components/ApiUsageDialog'
 import { DecisionDialog } from '../components/DecisionDialog'
@@ -33,7 +33,6 @@ import { ModelTrialHistoryDialog } from '../components/ModelTrialHistoryDialog'
 import { ModelMarketDialog } from '../components/ModelMarketDialog'
 import { ModelTab } from '../components/ModelTab'
 import { MonitorTab } from '../components/MonitorTab'
-import { SettingsDialog } from '../components/SettingsDialog'
 import { DIALOG_MOTION_DURATION } from '../components/DialogMotion'
 import { themeService } from '../services/ThemeService'
 import { ChatViewModel } from '../state/ChatViewModel'
@@ -59,8 +58,10 @@ struct Index {
   @State private transitionTab: number = 0
   @State private visibleTabs: number = 1
   private tabTransitionSerial: number = 0
-  @State @Watch('onSettingsChanged') private showSettings: boolean = false
-  @State @Watch('onSettingsChanged') private helpDialog: string = ''
+  @State @Watch('onSettingsChanged') private helpDialog: HelpDialogPage = ''
+  @State private helpOpenedFromSettings: boolean = false
+  @State private helpContentOpacity: number = 1
+  @State private helpPageChanging: boolean = false
   @State @Watch('onSettingsChanged') private showDecision: boolean = false
   @State @Watch('onSettingsChanged') private apiUsageMode: string = ''
   @State @Watch('onSettingsChanged') private shownContext: ChatContextSnapshot | undefined = undefined
@@ -149,11 +150,7 @@ struct Index {
       return true
     }
     if (this.helpDialog.length > 0) {
-      this.helpDialog = ''
-      return true
-    }
-    if (this.showSettings) {
-      this.showSettings = false
+      this.backHelpDialog()
       return true
     }
     if (this.dismissShareDialog() || this.dismissModelDialog()) {
@@ -255,7 +252,6 @@ struct Index {
     if (this.apiUsageMode.length > 0) return 'api-usage-dialog'
     if (this.showDecision) return 'decision-dialog'
     if (this.helpDialog.length > 0) return 'desktop-help-dialog'
-    if (this.showSettings) return 'settings-dialog'
     if (this.viewModel.showDeleteModelDialog) return 'delete-dialog'
     if (this.viewModel.showModelMarketDialog) return 'market-dialog'
     if (this.viewModel.showBuiltinModelInstallDialog) return 'install-dialog'
@@ -421,7 +417,55 @@ struct Index {
   }
 
   private showMenuInfo(about: boolean): void {
-    this.helpDialog = about ? 'about' : 'shortcuts'
+    if (this.helpPageChanging) return
+    this.helpOpenedFromSettings = about && this.helpDialog === 'settings'
+    if (this.helpOpenedFromSettings) {
+      this.switchHelpPage('about')
+    } else {
+      this.helpDialog = about ? 'about' : 'shortcuts'
+    }
+  }
+
+  private switchHelpPage(page: HelpDialogPage): void {
+    if (this.helpPageChanging || this.helpDialog === page) return
+    this.helpPageChanging = true
+    const ui = this.getUIContext()
+    ui.animateTo({
+      duration: 80,
+      curve: Curve.EaseIn,
+      onFinish: () => {
+        this.helpDialog = page
+        // Lay out the next page before fading its content in.
+        ui.postFrameCallback(new StreamingDisplayFrame(() => {
+          ui.animateTo({
+            duration: 150,
+            curve: Curve.EaseOut,
+            onFinish: () => { this.helpPageChanging = false }
+          }, () => { this.helpContentOpacity = 1 })
+        }))
+      }
+    }, () => { this.helpContentOpacity = 0.1 })
+  }
+
+  private closeHelpDialog(): void {
+    if (this.helpPageChanging) return
+    const returnToSettings = this.helpOpenedFromSettings && this.helpDialog !== 'settings'
+    this.helpOpenedFromSettings = false
+    if (returnToSettings) {
+      this.switchHelpPage('settings')
+    } else {
+      this.helpDialog = ''
+    }
+  }
+
+  private backHelpDialog(): void {
+    if (this.helpDialog === 'license') {
+      this.switchHelpPage('licenses')
+    } else if (this.helpDialog === 'licenses') {
+      this.switchHelpPage('about')
+    } else {
+      this.closeHelpDialog()
+    }
   }
 
   private handleKey(event: KeyEvent): boolean {
@@ -440,11 +484,7 @@ struct Index {
         return true
       }
       if (this.helpDialog.length > 0) {
-        this.helpDialog = ''
-        return true
-      }
-      if (this.showSettings) {
-        this.showSettings = false
+        this.backHelpDialog()
         return true
       }
       if (this.dismissShareDialog() || this.dismissModelDialog()) return true
@@ -457,7 +497,7 @@ struct Index {
       this.newChatKeyHeld = false
       return false
     }
-    if (this.shownContext !== undefined || this.apiUsageMode.length > 0 || this.showDecision || this.helpDialog.length > 0 || this.showSettings || this.activeTab !== 0 || !event.getModifierKeyState?.(['ctrl']) ||
+    if (this.shownContext !== undefined || this.apiUsageMode.length > 0 || this.showDecision || this.helpDialog.length > 0 || this.activeTab !== 0 || !event.getModifierKeyState?.(['ctrl']) ||
       this.viewModel.showModelLoadDialog || this.viewModel.showBuiltinModelInstallDialog ||
       this.viewModel.showModelMarketDialog || this.viewModel.showDeleteModelDialog) {
       return false
@@ -575,7 +615,7 @@ struct Index {
         viewModel: this.viewModel,
         renderVersion: this.stateVersion,
         active: this.activeTab === 0,
-        dialogVisible: this.shareReplyId > 0 || this.shownContext !== undefined || this.apiUsageMode.length > 0 || this.showDecision || this.helpDialog.length > 0 || this.dialogExitBlocking || this.showSettings || this.viewModel.showModelLoadDialog || this.viewModel.showBuiltinModelInstallDialog ||
+        dialogVisible: this.shareReplyId > 0 || this.shownContext !== undefined || this.apiUsageMode.length > 0 || this.showDecision || this.helpDialog.length > 0 || this.dialogExitBlocking || this.viewModel.showModelLoadDialog || this.viewModel.showBuiltinModelInstallDialog ||
           this.viewModel.showModelMarketDialog || this.viewModel.showDeleteModelDialog
       })
       .padding({ left: this.usePhoneTabs() || this.windowWidth >= 840 ? 0 : this.pagePadding(), right: this.usePhoneTabs() ? 0 : this.pagePadding() })
@@ -733,7 +773,9 @@ struct Index {
         Column({ space: 0 }) {
           AppHeader({
             compact: this.windowWidth < 600,
-            onSettings: () => { this.showSettings = true },
+            showAboutInAppMenu: deviceInfo.deviceType === 'phone',
+            onSettings: () => { this.helpDialog = 'settings' },
+            onAbout: () => this.showMenuInfo(true),
             status: this.viewModel.headerStatus(),
             statusColor: this.viewModel.headerColor(),
             newChatEnabled: this.viewModel.canManageConversations(),
@@ -781,7 +823,7 @@ struct Index {
           .zIndex(this.modelCardDragging ? 10 : 0)
           BottomTabs({
             bottomInset: this.keyboardVisible ? 0 : this.bottomInset,
-            onSettings: () => { this.showSettings = true },
+            onSettings: () => { this.helpDialog = 'settings' },
             activeTab: this.activeTab,
             windowWidth: this.windowWidth,
             onTabChange: (index: number) => {
@@ -916,17 +958,6 @@ struct Index {
         .focusable(this.modalFocusId() === 'delete-dialog')
         .onAppear(() => this.updateModalFocus(true))
       }
-      if (this.showSettings) {
-        SettingsDialog({
-          viewModel: this.viewModel,
-          availableWidth: this.windowWidth,
-          availableHeight: this.windowHeight,
-          onClose: () => { this.showSettings = false }
-        })
-        .id('settings-dialog')
-        .focusable(true)
-        .onAppear(() => this.updateModalFocus(true))
-      }
       if (this.apiUsageMode.length > 0) {
         ApiUsageDialog({
           mode: this.apiUsageMode,
@@ -962,11 +993,19 @@ struct Index {
       }
       if (this.helpDialog.length > 0) {
         DesktopHelpDialog({
-          about: this.helpDialog === 'about',
+          page: this.$helpDialog,
+          viewModel: this.viewModel,
           version: this.viewModel.appVersion,
           availableWidth: this.windowWidth,
           availableHeight: this.windowHeight,
-          onClose: () => { this.helpDialog = '' }
+          showAboutInSettings: deviceInfo.deviceType !== 'phone' && !this.desktopTitleVisible,
+          returnToSettings: this.helpOpenedFromSettings,
+          contentOpacity: this.helpContentOpacity,
+          changingPage: this.helpPageChanging,
+          onClose: () => this.closeHelpDialog(),
+          onBack: () => this.backHelpDialog(),
+          onNavigate: (page: HelpDialogPage) => this.switchHelpPage(page),
+          onAbout: () => this.showMenuInfo(true)
         })
         .id('desktop-help-dialog')
         .focusable(true)
@@ -1025,7 +1064,7 @@ struct Index {
             controlsWidth: this.desktopControlsWidth,
             busy: this.viewModel.busy,
             onNewChat: () => this.newChat(),
-            onSettings: () => { this.showSettings = true },
+            onSettings: () => { this.helpDialog = 'settings' },
             onShortcuts: () => this.showMenuInfo(false),
             onAbout: () => this.showMenuInfo(true)
           })

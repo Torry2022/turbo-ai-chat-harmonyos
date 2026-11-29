@@ -33,9 +33,26 @@ add_library(entry SHARED
 )
 
 # Identify the exact staged runtime linked into this build, including local patches.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MNN_STAGED_LIB_DIR}/libMNN.so")
+set(MNN_BUILD_INFO "${MNN_STAGED_INCLUDE_DIR}/../BUILD_INFO.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${MNN_STAGED_LIB_DIR}/libMNN.so" "${MNN_BUILD_INFO}")
 file(SHA256 "${MNN_STAGED_LIB_DIR}/libMNN.so" MNN_LIBRARY_SHA256)
-target_compile_definitions(entry PRIVATE MNN_LIBRARY_SHA256="${MNN_LIBRARY_SHA256}")
+set(MNN_RUNTIME_VERSION "")
+if(EXISTS "${MNN_BUILD_INFO}")
+    file(READ "${MNN_BUILD_INFO}" MNN_BUILD_INFO_JSON)
+    string(REGEX MATCH "\"libMnnSha256\"[ \t\r\n]*:[ \t\r\n]*\"([0-9a-fA-F]+)\"" MNN_DECLARED_HASH
+        "${MNN_BUILD_INFO_JSON}")
+    string(TOLOWER "${CMAKE_MATCH_1}" MNN_DECLARED_SHA256)
+    if(MNN_DECLARED_HASH AND MNN_DECLARED_SHA256 STREQUAL MNN_LIBRARY_SHA256)
+        string(REGEX MATCH "\"version\"[ \t\r\n]*:[ \t\r\n]*\"([-0-9A-Za-z.+_]+)\"" MNN_DECLARED_VERSION
+            "${MNN_BUILD_INFO_JSON}")
+        if(MNN_DECLARED_VERSION)
+            set(MNN_RUNTIME_VERSION "${CMAKE_MATCH_1}")
+        endif()
+    endif()
+endif()
+target_compile_definitions(entry PRIVATE
+    MNN_LIBRARY_SHA256="${MNN_LIBRARY_SHA256}" MNN_RUNTIME_VERSION="${MNN_RUNTIME_VERSION}")
 
 set_target_properties(entry PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native-output/${OHOS_ARCH}"

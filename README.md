@@ -587,4 +587,4 @@ MNN Runtime 和模型权重遵循各自上游许可证或模型卡说明。本�
 
 ## 致谢
 
-感谢 Turbo1123 开源最初的 Turbo AI Chat 工程，为本项目的后续开发提供了起点。[上游仓库](https://github.com/Turbo1123/turbo-ai-chat-harmonyos)
+感谢 [Turbo1123](https://github.com/Turbo1123) 开源最初的 [Turbo AI Chat](https://github.com/Turbo1123/turbo-ai-chat-harmonyos) 工程，为本项目的后续开发提供了起点。

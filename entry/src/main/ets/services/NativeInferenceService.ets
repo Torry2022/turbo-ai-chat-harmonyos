@@ -47,6 +47,10 @@ export class ChatRequestExecution {
 }
 
 export class NativeInferenceService {
+  static mnnRuntimeVersion(): string {
+    return entry.mnnRuntimeVersion()
+  }
+
   setDiagnosticLogging(enabled: boolean): boolean {
     return entry.setDiagnosticLogging(enabled)
   }

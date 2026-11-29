@@ -126,6 +126,10 @@ napi_value MakeString(napi_env env, const std::string& value) {
     return result;
 }
 
+napi_value MnnRuntimeVersion(napi_env env, napi_callback_info) {
+    return MakeString(env, MNN_RUNTIME_VERSION);
+}
+
 double ReadNamedDouble(napi_env env, napi_value object, const char* name, double fallback) {
     bool hasProperty = false;
     napi_has_named_property(env, object, name, &hasProperty);
@@ -1284,6 +1288,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"reset", nullptr, Reset, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"isLoaded", nullptr, IsLoaded, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDiagnosticLogging", nullptr, SetDiagnosticLogging, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"mnnRuntimeVersion", nullptr, MnnRuntimeVersion, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
     DefineH2oBindings(env, exports);
