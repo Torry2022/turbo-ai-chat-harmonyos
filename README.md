@@ -300,7 +300,7 @@ App 和 HAP 均不内置模型权重。打开 App → 模型页 → 模型广场
 
 ## 截图
 
-v2.0.0 手机浅色模式真机界面：
+手机浅色模式真机截图，使用 v2.2.0 开发构建。
 
 <table width="100%">
   <tr>
@@ -317,7 +317,7 @@ v2.0.0 手机浅色模式真机界面：
   </tr>
 </table>
 
-PC 最大化窗口，全屏截图：
+PC 最大化窗口全屏截图，使用 v2.2.0 开发构建。
 
 ![PC 对话与历史栏](docs/images/pc-chat.jpg)
 
@@ -333,7 +333,7 @@ PC 最大化窗口，全屏截图：
 <details>
 <summary>平板横屏对话与模型配置</summary>
 
-v2.0.0 浅色模式，MatePad Edge 真机截图。
+MatePad Edge 浅色模式真机截图，使用 v2.2.0 开发构建。
 
 ![平板对话](docs/images/tablet-chat.jpg)
 

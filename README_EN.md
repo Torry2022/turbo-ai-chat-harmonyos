@@ -300,7 +300,7 @@ Open Turbo AI Chat and enable **命令行控制** (CLI control) on the API Servi
 
 ## Screenshots
 
-Phone screenshots from v2.0.0 in Light mode:
+Phone screenshots from a v2.2.0 development build in Light mode.
 
 <table width="100%">
   <tr>
@@ -317,7 +317,7 @@ Phone screenshots from v2.0.0 in Light mode:
   </tr>
 </table>
 
-Maximized PC window, captured full-screen:
+Full-screen captures of the maximized PC window from a v2.2.0 development build.
 
 ![PC conversation and history](docs/images/pc-chat.jpg)
 
@@ -333,7 +333,7 @@ Maximized PC window, captured full-screen:
 <details>
 <summary>Tablet landscape conversation and model settings</summary>
 
-v2.0.0 in Light mode, captured on a MatePad Edge.
+Light mode on a MatePad Edge, captured with a v2.2.0 development build.
 
 ![Tablet conversation](docs/images/tablet-chat.jpg)
 
