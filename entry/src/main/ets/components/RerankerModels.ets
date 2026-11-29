@@ -1,3 +1,4 @@
+import { ModelLoadRecordLine } from './ModelLoadRecordLine'
 import { ChatViewModel } from '../state/ChatViewModel'
 import { SortableModelList } from './SortableModelList'
 import { ActionButtonStyle } from './ButtonStyles'
@@ -86,8 +87,7 @@ export struct RerankerModels {
             onMove: (id: string, index: number) => this.viewModel.moveSpecializedModel('rerank', id, index),
             onDragStateChange: this.onDragStateChange
           })
-          Text(this.viewModel.recentModelLoadText(this.viewModel.rerankSelectedId))
-            .fontSize(12).lineHeight(18).fontColor($r('app.color.text_muted')).width('100%')
+          ModelLoadRecordLine({ viewModel: this.viewModel, modelId: this.viewModel.rerankSelectedId, renderVersion: this.renderVersion })
           if (this.viewModel.rerankLoading) {
             LoadingProgress().width(24).height(24).color($r('app.color.status_good'))
           }

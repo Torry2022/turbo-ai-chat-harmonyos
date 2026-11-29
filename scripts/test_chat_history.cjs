@@ -1945,7 +1945,12 @@ add('normal model loading records failures and detects changed files without rep
   const lifecycle=new ModelLifecycleService(native,{getDownloadSpec:()=>undefined,getInstalledDownloadSpec:()=>installedSpec},{loadImportedProfiles:async()=>[]});
   await lifecycle.loadImportedProfiles(folder);
   const model={id:'test',name:'Test',directoryName:'model',supportsImage:false,source:'imported',configPath:path.join(modelDir,'config.json')};
-  await assert.rejects(lifecycle.loadModel(folder,model,model.configPath,4,16,{}));
+  const stages = [];
+  await assert.rejects(lifecycle.loadModel(folder,model,path.join(folder,'missing','config.json'),4,16,{},
+    stage => stages.push(stage)));
+  assert.deepEqual(stages.splice(0), ['checking']);
+  await assert.rejects(lifecycle.loadModel(folder,model,model.configPath,4,16,{},stage => stages.push(stage)));
+  assert.deepEqual(stages, ['checking', 'runtime']);
   assert.equal(lifecycle.recentLoad(model.id).outcome,'failed');
   assert.equal(lifecycle.configurationSha256(),undefined);
   fail=false;await lifecycle.loadModel(folder,model,model.configPath,4,16,{});
@@ -1962,6 +1967,49 @@ add('normal model loading records failures and detects changed files without rep
   assert.equal(lifecycle.sourceRepository(),'MNN/Test');assert.equal(lifecycle.sourceRevision(),revision);
   model.source='imported';await lifecycle.loadModel(folder,model,model.configPath,4,16,{});
   assert.equal(lifecycle.sourceRepository(),undefined);assert.equal(lifecycle.sourceRevision(),undefined);
+});
+add('load issue details keep the affected model and route retries to its category', async () => {
+  const { ChatViewModel } = load(path.join(ets,'state/ChatViewModel.ets'));
+  const view = new ChatViewModel();
+  const calls = [];
+  const chat = view.currentModel();
+  const decision = view.selectedDecisionModel();
+  const embedding = { id: 'test-embedding', name: 'Test Embedding' };
+  const reranker = { id: 'test-reranker', name: 'Test Reranker' };
+  view.selectedEmbeddingModel = () => embedding;
+  view.selectedReranker = () => reranker;
+  for (const [type, profile, method] of [
+    ['chat', chat, 'loadModel'], ['decision', decision, 'loadDecisionModel'],
+    ['embedding', embedding, 'loadEmbeddingModel'], ['rerank', reranker, 'loadRerankModel']
+  ]) {
+    view[method] = () => calls.push(type);
+    view.lastModelLoadIssue = { modelId: profile.id, modelName: profile.name, modelType: type, outcome: 'interrupted' };
+    view.openModelLoadIssueDetails('invalid-profile');
+    assert.equal(view.showModelLoadDialog, false);
+    view.openModelLoadIssueDetails(profile.id);
+    assert.equal(view.showModelLoadDialog, true);
+    assert.equal(view.modelLoadDialogName(), profile.name);
+    assert.equal(view.recentModelLoadText(profile.id), '上次加载中断');
+    assert.equal(view.modelLoadDialogCanStart(), true);
+    view.retryModelFromLoadDialog();
+    view.busy = true;
+    view.retryModelFromLoadDialog();
+    view.busy = false;
+    view.closeModelLoadDialog();
+  }
+  assert.deepEqual(calls, ['chat', 'decision', 'embedding', 'rerank']);
+  view.openModelLoadIssueDetails(reranker.id);
+  view.reranker.loadedId = 'other-reranker';
+  assert.equal(view.modelLoadDialogCanStart(), false);
+  view.closeModelLoadDialog();
+  view.reportChatModelCheckFailure(chat, new Error('storage denied: /data/private'), true);
+  assert.equal(view.showModelLoadDialog, true);
+  assert.equal(view.modelLoadFailure.stage, 'checking');
+  assert.equal(view.recentModelLoadText(chat.id), '上次加载失败');
+  assert.match(view.modelLoadMessage, /检查模型文件和配置/);
+  assert.doesNotMatch(view.modelLoadMessage, /storage denied/);
+  view.beginLoadDiagnostics(chat, false);
+  assert.equal(view.lastModelLoadIssue, undefined);
 });
 add('model loads use the slider thread limit and announce an existing adjustment once', async () => {
   const { ChatViewModel } = load(path.join(ets, 'state/ChatViewModel.ets'));

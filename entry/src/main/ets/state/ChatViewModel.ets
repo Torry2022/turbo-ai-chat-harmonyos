@@ -15,7 +15,7 @@ import util from '@ohos.util'
 import { modelThinkingSupport } from '../utils/modelThinking'
 import { RerankerService } from '../services/RerankerService'
 import { ConversationTitleService, ConversationTitleRequest, conversationTitleSignature } from '../services/ConversationTitleService'
-import { deviceInfo } from '@kit.BasicServicesKit'
+import { deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { decide, loadDecision, isDecisionLoaded, isDecisionReady, DecisionRuntimeState, observeDecisionRuntime, releaseDecision, loadedDecisionModel } from '../services/DecisionService'
 import { LAYA_MODEL_ID, LAYA_MODEL_DIRECTORY } from '../models/LayaModelConfig'
 import { ChatConversation, ChatConversationSummary, ChatHistorySearchResult, conversationTitle } from '../models/ChatHistoryTypes'
@@ -25,6 +25,7 @@ import { bundleManager, common } from '@kit.AbilityKit'
 import preferences from '@ohos.data.preferences'
 import statvfs from '@ohos.file.statvfs'
 import { LocalModelBenchmark, LocalBenchmarkRecord, LocalBenchmarkResult } from '../services/LocalModelBenchmark'
+import { ModelLoadAttempt, ModelLoadDiagnostics, modelLoadDiagnosticText } from '../services/ModelLoadDiagnostics'
 import cryptoFramework from '@ohos.security.cryptoFramework'
 import { ChatContextSnapshot, ChatMessage, ChatTurn, ImagePayload, GenerationResult, GenerationSettings, PerfMetrics } from '../models/ChatTypes'
 import { declaredContextTokens, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
@@ -187,6 +188,8 @@ export class ChatViewModel {
   modelTrialHistory: LocalBenchmarkRecord[] = []
   modelTrialHistoryLoading: boolean = false
   modelTrialHistoryMessage: string = ''
+  modelLoadFailure?: ModelLoadAttempt
+  lastModelLoadIssue?: ModelLoadAttempt
   modelDownloadDiscarding: boolean = false
   thinkingSupported: boolean = false
   thinkingEnabled: boolean = true
@@ -258,6 +261,7 @@ export class ChatViewModel {
   private modelManager: ModelManager = new ModelManager()
   private nativeService: NativeInferenceService = new NativeInferenceService()
   private localBenchmark: LocalModelBenchmark = new LocalModelBenchmark()
+  private modelLoadDiagnostics: ModelLoadDiagnostics = new ModelLoadDiagnostics()
   private titleForeground: boolean = true
   private titleService: ConversationTitleService = new ConversationTitleService(
     () => this.canGenerateConversationTitle(),
@@ -343,6 +347,7 @@ export class ChatViewModel {
   private readonly startupAutoLoadPreferenceKey: string = 'startup-auto-load'
   private readonly startupModelPreferenceKey: string = 'startup-model-id'
   private startupSettingsReady: boolean = false
+  private startupCatalogReady: boolean = false
   private startupLoadStarted: boolean = false
   private readonly apiServerPreferenceName: string = 'api-server-settings'
   private readonly apiServerPortPreferenceKey: string = 'port'
@@ -419,6 +424,7 @@ export class ChatViewModel {
     this.rerankThreads = this.clampInferenceThreads(this.rerankThreads)
     this.decisionThreads = this.clampInferenceThreads(this.decisionThreads)
     this.context = context
+    this.lastModelLoadIssue = this.modelLoadDiagnostics.restore(context)
     this.filesDir = context.filesDir
     this.loadSpecializedModelOrder()
     this.embeddingThreads = this.clampInferenceThreads(this.embeddingThreads)
@@ -484,7 +490,9 @@ export class ChatViewModel {
       this.modelCatalogStatus = `读取模型目录失败：${formatError(err as Object)}`
       this.notify()
     }).finally(() => {
+      this.startupCatalogReady = true
       this.cliCatalogReady = true
+      this.tryStartStartupModelLoad()
     })
     this.modelLifecycleService.loadImportedProfiles(this.filesDir).then((profiles: ModelProfile[]) => {
       this.modelManager.updateImportedProfiles(profiles, this.filesDir)
@@ -749,6 +757,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.embeddingLoading = true
     this.modelLoadTarget = 'embedding'
     this.embeddingThreads = this.threadsForModelLoad(this.embeddingThreads)
+    this.beginLoadDiagnostics(model)
     this.showModelLoadDialog = true
     this.modelLoadMessage = `正在加载 ${model.shortName}，请保持应用在前台。`
     this.embeddingMessage = '正在加载向量模型...'
@@ -757,7 +766,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.notify()
     try {
       await this.nativeService.cancelTitleGeneration()
-      await this.embedder.load(model, this.embeddingThreads)
+      await this.embedder.load(model, this.embeddingThreads, (stage) => { this.modelLoadDiagnostics.markStage(stage) })
+      this.modelLoadDiagnostics.finish()
       const loadedAt = Date.now()
       await this.modelLifecycleService.recordSuccessfulLoad(model, this.modelLoadStartedAt, loadedAt,
         this.embeddingThreads, 'embedding', this.embedder.threads)
@@ -768,17 +778,17 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = Math.floor((Date.now() - this.modelLoadStartedAt) / 1000)
       setTimeout(() => {
-        if (this.modelLoadTarget === 'embedding' && !this.embeddingLoading) {
+        if (this.modelLoadTarget === 'embedding' && this.modelLoadDialogComplete()) {
           this.showModelLoadDialog = false
           this.notify()
         }
       }, 450)
     } catch (error) {
-      await this.modelLifecycleService.recordFailedLoad(model, this.modelLoadStartedAt, this.embeddingThreads)
       const message = formatError(error as Object)
-      this.embeddingMessage = `加载失败：${message}`
-      this.setStatus(`向量模型加载失败：${message}`, 'error')
-      this.modelLoadMessage = `${model.shortName} 加载失败。\n\n${message}`
+      this.showModelLoadFailure(message)
+      await this.modelLifecycleService.recordFailedLoad(model, this.modelLoadStartedAt, this.embeddingThreads)
+      this.embeddingMessage = '加载失败，可重新加载模型。'
+      this.setStatus(`${model.shortName} 加载失败`, 'error')
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = 0
     } finally { this.embeddingLoading = false; this.busy = false; this.notify() }
@@ -871,6 +881,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.rerankLoading = true
     this.modelLoadTarget = 'rerank'
     this.rerankThreads = this.threadsForModelLoad(this.rerankThreads)
+    this.beginLoadDiagnostics(model)
     this.showModelLoadDialog = true
     this.modelLoadMessage = `正在加载 ${model.shortName}，请保持应用在前台。`
     this.rerankMessage = '正在加载重排模型...'
@@ -879,7 +890,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.notify()
     try {
       await this.nativeService.cancelTitleGeneration()
-      await this.reranker.load(model, this.rerankThreads, this.rerankMaxTokens)
+      await this.reranker.load(model, this.rerankThreads, this.rerankMaxTokens, (stage) => { this.modelLoadDiagnostics.markStage(stage) })
+      this.modelLoadDiagnostics.finish()
       const loadedAt = Date.now()
       await this.modelLifecycleService.recordSuccessfulLoad(model, this.modelLoadStartedAt, loadedAt,
         this.rerankThreads, 'rerank')
@@ -892,17 +904,17 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = Math.floor((Date.now() - this.modelLoadStartedAt) / 1000)
       setTimeout(() => {
-        if (this.modelLoadTarget === 'rerank' && !this.rerankLoading) {
+        if (this.modelLoadTarget === 'rerank' && this.modelLoadDialogComplete()) {
           this.showModelLoadDialog = false
           this.notify()
         }
       }, 450)
     } catch (error) {
-      await this.modelLifecycleService.recordFailedLoad(model, this.modelLoadStartedAt, this.rerankThreads)
       const message = formatError(error as Object)
-      this.rerankMessage = `加载失败：${message}`
-      this.setStatus(`重排模型加载失败：${message}`, 'error')
-      this.modelLoadMessage = `${model.shortName} 加载失败。\n\n${message}`
+      this.showModelLoadFailure(message)
+      await this.modelLifecycleService.recordFailedLoad(model, this.modelLoadStartedAt, this.rerankThreads)
+      this.rerankMessage = '加载失败，可重新加载模型。'
+      this.setStatus(`${model.shortName} 加载失败`, 'error')
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = 0
     } finally { this.rerankLoading = false; this.busy = false; this.notify() }
@@ -2591,6 +2603,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.busy = true
     this.modelLoadTarget = 'decision'
     this.decisionThreads = this.threadsForModelLoad(this.decisionThreads)
+    this.beginLoadDiagnostics(model)
     this.showModelLoadDialog = true
     this.modelLoadMessage = `正在加载 ${model.shortName} 决策模型，请保持应用在前台。`
     this.setStatus(`正在加载 ${model.shortName}...`, 'neutral')
@@ -2598,7 +2611,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.notify()
     try {
       await this.nativeService.cancelTitleGeneration()
-      const actualThreads = await loadDecision(this.filesDir, model, this.decisionThreads)
+      const actualThreads = await loadDecision(this.filesDir, model, this.decisionThreads, (stage) => { this.modelLoadDiagnostics.markStage(stage) })
+      this.modelLoadDiagnostics.finish()
       await this.modelLifecycleService.recordSuccessfulLoad(model, this.modelLoadStartedAt, Date.now(),
         this.decisionThreads, 'decision', actualThreads)
       this.decisionLoadedThreads = this.decisionThreads
@@ -2609,16 +2623,16 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = Math.floor((Date.now() - this.modelLoadStartedAt) / 1000)
       setTimeout(() => {
-        if (this.modelLoadTarget === 'decision' && this.decisionRuntimeState !== 'loading') {
+        if (this.modelLoadTarget === 'decision' && this.modelLoadDialogComplete()) {
           this.showModelLoadDialog = false
           this.notify()
         }
       }, 450)
     } catch (error) {
-      await this.modelLifecycleService.recordFailedLoad(model, this.modelLoadStartedAt, this.decisionThreads)
       const message = formatError(error as Object)
-      this.setStatus(`决策模型加载失败：${message}`, 'error')
-      this.modelLoadMessage = `${model.shortName} 加载失败。\n\n${message}`
+      this.showModelLoadFailure(message)
+      await this.modelLifecycleService.recordFailedLoad(model, this.modelLoadStartedAt, this.decisionThreads)
+      this.setStatus(`${model.shortName} 加载失败`, 'error')
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = 0
     } finally {
@@ -2671,10 +2685,64 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   modelLoadDialogName(): string {
+    if (this.modelLoadFailure !== undefined) return this.modelLoadFailure.modelName
     if (this.modelLoadTarget === 'decision') return `${this.selectedDecisionModel().shortName}（决策模型）`
     if (this.modelLoadTarget === 'embedding') return `${this.selectedEmbeddingModel()?.shortName ?? '向量模型'}（向量模型）`
     if (this.modelLoadTarget === 'rerank') return `${this.selectedReranker()?.shortName ?? '重排模型'}（重排模型）`
     return `${this.currentModel().shortName}（MNN）`
+  }
+
+  private beginLoadDiagnostics(model: ModelProfile, useInstalledSnapshot: boolean = true): void {
+    const spec = useInstalledSnapshot ? this.builtinModelInstallService.getInstalledDownloadSpec(model) : undefined
+    const revision = spec !== undefined && isPinnedModelDownload(spec) ?
+      spec.files[0].url.split('/resolve/')[1]?.split('/')[0] : undefined
+    this.modelLoadFailure = undefined
+    this.lastModelLoadIssue = undefined
+    this.modelLoadDiagnostics.begin(model, this.modelLoadTarget, this.appVersion, revision)
+  }
+
+  private showModelLoadFailure(reason: string): void {
+    const attempt = this.modelLoadDiagnostics.finish(reason)
+    this.modelLoadFailure = attempt
+    this.lastModelLoadIssue = attempt
+    this.modelLoadMessage = this.modelLoadIssueMessage(attempt)
+  }
+
+  private modelLoadIssueMessage(attempt?: ModelLoadAttempt): string {
+    if (attempt?.outcome === 'interrupted') return '上次加载未完成，可以重新加载。'
+    return attempt?.stage === 'checking' ? '请检查模型文件和配置后重试。' : '模型未能完成加载，可以重新加载。'
+  }
+
+  private reportChatModelCheckFailure(model: ModelProfile, error: Error, showDialog: boolean): void {
+    if (this.selectedModelId !== model.id || this.busy || this.modelLoading) return
+    this.apiServerStartAfterModelLoad = false
+    this.modelLoadTarget = 'chat'
+    this.beginLoadDiagnostics(model, false)
+    this.modelLoadDiagnostics.markStage('checking')
+    this.showModelLoadFailure(formatError(error as Object))
+    this.showModelLoadDialog = showDialog
+    this.setStatus(`${model.shortName} 加载失败`, 'error')
+    this.notify()
+  }
+
+  openModelLoadIssueDetails(modelId: string): void {
+    const attempt = this.lastModelLoadIssue
+    if (attempt === undefined || attempt.modelId !== modelId || this.busy || this.modelLoading) return
+    this.modelLoadTarget = attempt.modelType
+    this.modelLoadFailure = attempt
+    this.modelLoadMessage = this.modelLoadIssueMessage(attempt)
+    this.showModelLoadDialog = true
+    this.notify()
+  }
+
+  async copyModelLoadDiagnostics(attempt: ModelLoadAttempt): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, modelLoadDiagnosticText(attempt))
+      await pasteboard.getSystemPasteboard().setData(data)
+      this.toastCallback('已复制诊断信息')
+    } catch (_) {
+      this.toastCallback('复制失败，请重试')
+    }
   }
 
   modelLoadDialogBusy(): boolean {
@@ -2685,6 +2753,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   modelLoadDialogComplete(): boolean {
+    if (this.modelLoadFailure !== undefined) return false
     if (this.modelLoadTarget === 'embedding') return this.loadedEmbedding() !== undefined
     if (this.modelLoadTarget === 'decision') return isDecisionLoaded()
     if (this.modelLoadTarget === 'rerank') return this.loadedReranker() !== undefined
@@ -2692,7 +2761,28 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   modelLoadDialogCanStart(): boolean {
-    return this.modelLoadTarget === 'chat' && !this.modelLoading && !this.loaded
+    if (this.busy || this.modelLoading) return false
+    const attempt = this.modelLoadFailure
+    if (this.modelLoadTarget === 'decision') {
+      return attempt?.modelId === this.decisionSelectedId && this.decisionRuntimeState === 'idle' && !this.decisionImporting
+    }
+    if (this.modelLoadTarget === 'embedding') {
+      return attempt !== undefined && attempt.modelId === this.selectedEmbeddingModel()?.id &&
+        !this.embedder.loadedId && !this.embeddingImporting
+    }
+    if (this.modelLoadTarget === 'rerank') {
+      return attempt !== undefined && attempt.modelId === this.selectedReranker()?.id &&
+        !this.reranker.loadedId && !this.rerankImporting
+    }
+    return !this.loaded && (attempt === undefined || attempt.modelId === this.selectedModelId)
+  }
+
+  retryModelFromLoadDialog(): void {
+    if (!this.modelLoadDialogCanStart()) return
+    if (this.modelLoadTarget === 'decision') this.loadDecisionModel()
+    else if (this.modelLoadTarget === 'embedding') this.loadEmbeddingModel()
+    else if (this.modelLoadTarget === 'rerank') this.loadRerankModel()
+    else this.loadModel()
   }
 
   headerStatus(): string {
@@ -2832,6 +2922,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     if (this.rejectWhileModelScanning()) {
       return
     }
+    const model = this.currentModel()
     this.ensureCurrentModelInstalled().then((installed: boolean) => {
       if (!installed) {
         return
@@ -2839,6 +2930,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.modelLoadTarget = 'chat'
       this.showModelLoadDialog = true
       this.modelLoadElapsedSeconds = 0
+      this.modelLoadFailure = undefined
       this.modelLoadMessage = this.loaded ? `${this.currentModel().shortName} 已加载，可以开始聊天。` : `${this.currentModel().shortName} 尚未加载，点击加载模型开始。`
       this.notify()
       if (autoStart) {
@@ -2849,9 +2941,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
         }, 350)
       }
     }).catch((err: Error) => {
-      this.apiServerStartAfterModelLoad = false
-      this.setStatus(`检查模型失败：${formatError(err as Object)}`, 'error')
-      this.notify()
+      this.reportChatModelCheckFailure(model, err, true)
     })
   }
 
@@ -2981,13 +3071,16 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     else if (type === 'embedding') await this.releaseEmbeddingModel()
   }
 
-  recentModelLoadText(modelId: string = this.selectedModelId): string {
+  recentModelLoadText(modelId: string = this.selectedModelId, _renderVersion: number = 0): string {
+    if (this.lastModelLoadIssue?.modelId === modelId) {
+      return this.lastModelLoadIssue.outcome === 'interrupted' ? '上次加载中断' : '上次加载失败'
+    }
     const record = this.modelLifecycleService.recentLoad(modelId)
     if (record === undefined) return '此模型暂无加载记录'
     const date = new Date(record.loadedAt)
     const day = `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`
     if (this.modelLifecycleService.modelFilesChanged(modelId)) return '模型文件已变化，之前的加载记录仅供参考'
-    if (record.outcome === 'failed') return `上次加载未完成（${day}），可重新尝试`
+    if (record.outcome === 'failed') return `上次加载失败（${day}）`
     return `上次加载成功（${day}），用时 ${(record.loadDurationMs / 1000).toFixed(1)} 秒`
   }
 
@@ -2995,15 +3088,14 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     if (this.rejectWhileModelScanning()) {
       return
     }
+    const model = this.currentModel()
     this.ensureCurrentModelInstalled().then((installed: boolean) => {
       if (!installed) {
         return
       }
       this.startModelLoad()
     }).catch((err: Error) => {
-      this.apiServerStartAfterModelLoad = false
-      this.setStatus(`检查模型失败：${formatError(err as Object)}`, 'error')
-      this.notify()
+      this.reportChatModelCheckFailure(model, err, true)
     })
   }
 
@@ -3018,6 +3110,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     }
     this.busy = true
     this.notify()
+    const model = this.currentModel()
     this.ensureCurrentModelInstalled().then((installed: boolean) => {
       if (!installed) {
         this.busy = false
@@ -3034,9 +3127,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.startModelLoad(true, false)
     }).catch((err: Error) => {
       this.busy = false
-      this.apiServerStartAfterModelLoad = false
-      this.setStatus(`检查模型失败：${formatError(err as Object)}`, 'error')
-      this.notify()
+      this.reportChatModelCheckFailure(model, err, true)
     })
   }
 
@@ -3059,6 +3150,9 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.modelLoading = true
     this.modelLoadTarget = 'chat'
     this.threadNum = this.threadsForModelLoad(this.threadNum)
+    const model = this.currentModel()
+    this.beginLoadDiagnostics(model, this.modelPath === `${this.filesDir}/${model.directoryName}/config.json` &&
+      model.source !== 'imported')
     this.showModelLoadDialog = showProgressDialog
     this.setStatus(`正在加载 ${this.currentModel().shortName}...`, 'neutral')
     this.modelLoadMessage = '正在加载模型权重，请保持应用在前台。'
@@ -3071,11 +3165,13 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.modelPath,
       this.threadNum,
       this.maxNewTokens,
-      this.currentGenerationSettings()
+      this.currentGenerationSettings(),
+      (stage) => { this.modelLoadDiagnostics.markStage(stage) }
     ).then((loaded: boolean) => {
       if (!loaded) {
         throw new Error('模型加载未完成。')
       }
+      this.modelLoadDiagnostics.finish()
       this.loaded = loaded
       this.loadedModelPath = this.modelPath
       this.refreshThinkingMode()
@@ -3100,18 +3196,20 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.startPendingApiServerIfReady()
       if (showProgressDialog) {
         setTimeout(() => {
-          this.showModelLoadDialog = false
-          this.notifyAndScroll()
+          if (this.modelLoadTarget === 'chat' && this.modelLoadDialogComplete()) {
+            this.showModelLoadDialog = false
+            this.notifyAndScroll()
+          }
         }, 450)
       }
     }).catch((err: Error) => {
       this.apiServerStartAfterModelLoad = false
       this.loaded = false
-      this.setStatus(`加载失败：${formatError(err as Object)}`, 'error')
-      const loadErrorMessage = `${this.currentModel().shortName} 加载失败，可能是设备可用内存不足。请关闭后台应用、释放其他模型或重启 App 后重试。\n\n${this.status}`
+      const reason = formatError(err as Object)
+      this.showModelLoadFailure(reason)
+      this.setStatus(`${model.shortName} 加载失败`, 'error')
       this.stopModelLoadTimer()
       this.modelLoadElapsedSeconds = 0
-      this.modelLoadMessage = loadErrorMessage
       this.busy = false
       this.modelLoading = false
       this.refreshStats()
@@ -4143,7 +4241,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   private tryStartStartupModelLoad(): void {
-    if (!this.startupSettingsReady || !this.startupAutoLoadEnabled || this.startupLoadStarted ||
+    if (!this.startupSettingsReady || !this.startupCatalogReady || !this.startupAutoLoadEnabled || this.startupLoadStarted ||
       this.startupModelId.length <= 0) {
       return
     }
@@ -4152,6 +4250,12 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       return
     }
     this.startupLoadStarted = true
+    if (this.lastModelLoadIssue?.outcome === 'interrupted' &&
+      this.lastModelLoadIssue.modelType === 'chat' && this.lastModelLoadIssue.modelId === profile.id) {
+      this.setStatus(`${profile.shortName} 上次加载中断，可在模型页重试`, 'warning')
+      this.notify()
+      return
+    }
     if (this.selectedModelId !== profile.id) {
       this.modelManager.switchModel(profile.id, this.filesDir)
       this.prepareImportedModelEditor(profile.id)
@@ -4167,8 +4271,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       }
       this.startModelLoad(false, false)
     }).catch((err: Error) => {
-      this.setStatus(`启动加载失败：${formatError(err as Object)}`, 'error')
-      this.notify()
+      this.reportChatModelCheckFailure(profile, err, false)
     })
   }
 

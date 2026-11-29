@@ -1,3 +1,4 @@
+import { ModelLoadStage } from './ModelLoadDiagnostics'
 import { ModelExecutionService } from './ModelExecutionService'
 import { NativeInferenceService } from './NativeInferenceService'
 import fs from '@ohos.file.fs'
@@ -31,7 +32,8 @@ export function isDecisionReady(filesDir: string, model: ModelProfile): boolean 
   try { return fs.statSync(model.configPath ?? '').isFile() } catch (_) { return false }
 }
 
-export async function loadDecision(filesDir: string, model: ModelProfile, requestedThreads?: number): Promise<number | undefined> {
+export async function loadDecision(filesDir: string, model: ModelProfile, requestedThreads?: number,
+    onStage?: (stage: ModelLoadStage) => void): Promise<number | undefined> {
   if (state !== 'idle' || isRerankerActive()) throw new Error('请先释放已加载的决策模型，并等待当前任务结束')
   update('loading')
   let release: (() => void) | undefined
@@ -41,8 +43,9 @@ export async function loadDecision(filesDir: string, model: ModelProfile, reques
     release = ModelExecutionService.acquire('decision')
     let actualThreads: number | undefined
     if (model.id === LAYA_MODEL_ID) {
-      actualThreads = await loadLaya(filesDir, requestedThreads ?? Math.min(4, native.modelThreadInfo().maxThreads))
+      actualThreads = await loadLaya(filesDir, requestedThreads ?? Math.min(4, native.modelThreadInfo().maxThreads), onStage)
     } else {
+      onStage?.('checking')
       await new ModelDirectoryPreflightService().requireCompatible(model.configPath ?? '', true, [], false)
       const configPath = model.configPath ?? ''
       const config = JSON.parse((await fs.readText(configPath)).replace(/^\uFEFF/, '')) as DecisionThreadConfig
@@ -50,6 +53,7 @@ export async function loadDecision(filesDir: string, model: ModelProfile, reques
       if (!Number.isInteger(configuredThreads) || configuredThreads < 1)
         throw new Error('决策模型 thread_num 应为正整数')
       const threads = requestedThreads ?? Math.min(configuredThreads, native.modelThreadInfo().maxThreads)
+      onStage?.('runtime')
       const receipt: string = await entry.h2oLoadAsync(configPath, threads)
       console.info(`[ModelThreads] H2O requested=${threads} receipt=${receipt}`)
       actualThreads = (JSON.parse(receipt) as DecisionLoadReceipt).cpu_threads

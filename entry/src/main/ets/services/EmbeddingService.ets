@@ -1,3 +1,4 @@
+import { ModelLoadStage } from './ModelLoadDiagnostics'
 import entry, { EmbeddingResult } from 'libentry.so'
 import { ModelProfile } from '../models/ModelProfile'
 import { ModelExecutionService } from './ModelExecutionService'
@@ -10,14 +11,17 @@ export class EmbeddingService {
   threads: number = 0
   busy: boolean = false
 
-  async load(model: ModelProfile, threads: number): Promise<void> {
+  async load(model: ModelProfile, threads: number,
+    onStage?: (stage: ModelLoadStage) => void): Promise<void> {
     if (this.busy || this.loadedId.length > 0) throw new Error('请先释放已加载的向量模型')
     this.busy = true
     let release: (() => void) | undefined
     try {
       await new NativeInferenceService().cancelTitleGeneration()
       release = ModelExecutionService.acquire('embedding')
+      onStage?.('checking')
       await new ModelDirectoryPreflightService().requireCompatible(model.configPath ?? '', false, [], false, true)
+      onStage?.('runtime')
       const result: EmbeddingResult = await entry.embeddingAsync('load', model.configPath ?? '', threads, [])
       this.loadedId = model.id
       this.dimension = result.dimension

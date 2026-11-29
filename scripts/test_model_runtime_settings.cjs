@@ -9,7 +9,8 @@ const cls = ast.statements.find(n => ts.isClassDeclaration(n) && n.name.text ===
 const names = [
   'releaseRerankModel', 'reloadDecisionModel', 'reloadRerankModel',
   'decisionRuntimeChanged', 'decisionRuntimeHint', 'rerankRuntimeChanged',
-  'rerankRuntimeHint', 'applyRuntimeConfigAndLoad', 'threadConfigHint'
+  'rerankRuntimeHint', 'applyRuntimeConfigAndLoad', 'threadConfigHint',
+  'tryStartStartupModelLoad'
 ];
 const methods = cls.members.filter(n => n.name && names.includes(n.name.getText(ast))).map(n=>n.getText(ast)).join('\n');
 let decision = {id:'loaded-decision'}, failRelease = false;
@@ -65,6 +66,7 @@ function host() {
  assert.equal(h.rerankRuntimeChanged(),false);
  h=host();Object.assign(h,{decisionRuntimeState:'idle',loaded:true,apiServerRunning:false,apiServerStarting:false,
    rejectWhileModelScanning:()=>false,ensureCurrentModelInstalled:async()=>false,modelLifecycleService:{reset:()=>events.push('reset')},
+   currentModel:()=>({id:'current-chat'}),
    setStatus:()=>{},startModelLoad:()=>events.push('load-chat')});
  h.applyRuntimeConfigAndLoad();
  assert.equal(h.busy,true);
@@ -85,5 +87,30 @@ function host() {
  h.setStatus=message=>events.push(message);
  await h.releaseRerankModel();
  assert.deepEqual(events,['release-rerank','重排模型已释放']);
+ const profile = {id:'installed-chat',shortName:'Chat'};
+ h=host();
+ Object.assign(h,{
+   startupSettingsReady:true,startupCatalogReady:false,startupAutoLoadEnabled:true,startupLoadStarted:false,
+   startupModelId:profile.id,selectedModelId:profile.id,
+   modelManager:{profiles:()=>[profile]},
+   modelLifecycleService:{isInstalled:async()=>{events.push('check-install');return true;}},
+   startModelLoad:(dialog,announce)=>events.push(['startup-load',dialog,announce])
+ });
+ events.length=0;
+ h.tryStartStartupModelLoad();
+ assert.equal(h.startupLoadStarted,false);
+ assert.deepEqual(events,[]);
+ h.startupCatalogReady=true;
+ h.tryStartStartupModelLoad();
+ h.tryStartStartupModelLoad();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(events,[ 'check-install', ['startup-load',false,false] ]);
+ h.startupLoadStarted=false;
+ h.lastModelLoadIssue={outcome:'interrupted',modelType:'chat',modelId:profile.id};
+ h.setStatus=message=>events.push(message);
+ events.length=0;
+ h.tryStartStartupModelLoad();
+ assert.deepEqual(events,['Chat 上次加载中断，可在模型页重试']);
+ console.log('PASS startup waits for local model records and skips interrupted auto-loads');
  console.log('PASS reload targeting, busy guards, release failures, draft reversion, preflight and quiet chat reload');
 })().catch(e=>{console.error(e);process.exitCode=1});

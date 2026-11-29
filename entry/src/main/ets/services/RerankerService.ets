@@ -1,3 +1,4 @@
+import { ModelLoadStage } from './ModelLoadDiagnostics'
 import { ModelExecutionService } from './ModelExecutionService'
 import { NativeInferenceService } from './NativeInferenceService'
 import entry from 'libentry.so'
@@ -12,7 +13,8 @@ export class RerankerService {
   busy: boolean = false
   private cancelled: boolean = false
 
-  async load(model: ModelProfile, threads: number, tokens: number): Promise<void> {
+  async load(model: ModelProfile, threads: number, tokens: number,
+    onStage?: (stage: ModelLoadStage) => void): Promise<void> {
     if (active || this.busy || this.loadedId.length > 0) throw new Error('请先释放已加载的重排模型')
     active = true
     this.busy = true
@@ -20,7 +22,9 @@ export class RerankerService {
     try {
       await new NativeInferenceService().cancelTitleGeneration()
       release = ModelExecutionService.acquire('rerank')
+      onStage?.('checking')
       await new ModelDirectoryPreflightService().requireCompatible(model.configPath ?? '', false, [], false)
+      onStage?.('runtime')
       await entry.rerankerAsync('load', model.configPath ?? '', threads, tokens, '', [])
       this.loadedId = model.id
     } finally { release?.(); this.busy = false; active = false }

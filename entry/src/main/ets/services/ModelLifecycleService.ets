@@ -1,3 +1,4 @@
+import { ModelLoadStage } from './ModelLoadDiagnostics'
 import { ModelIdentityService, ModelIdentity } from './ModelIdentityService'
 import { ModelUsageService, ModelLoadRecord } from './ModelUsageService'
 import fs from '@ohos.file.fs'
@@ -106,8 +107,10 @@ export class ModelLifecycleService {
     configPath: string,
     threadNum: number,
     maxNewTokens: number,
-    settings: GenerationSettings
+    settings: GenerationSettings,
+    onStage?: (stage: ModelLoadStage) => void
   ): Promise<boolean> {
+    onStage?.('checking')
     const loadStartedAt = Date.now()
     const expectedFiles = this.expectedFiles(filesDir, profile, configPath)
     const preflight = await this.preflightService.validate(configPath, profile.supportsImage, expectedFiles)
@@ -129,6 +132,7 @@ export class ModelLifecycleService {
     }
     const configurationSha256 = identity.configurationSha256
     try {
+      onStage?.('runtime')
       const loaded = await this.nativeService.loadModel(configPath, threadNum, maxNewTokens, settings)
       if (!loaded) {
         throw new Error('原生推理层未返回已加载状态。')

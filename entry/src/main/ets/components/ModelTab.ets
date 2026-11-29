@@ -1,3 +1,4 @@
+import { ModelLoadRecordLine } from './ModelLoadRecordLine'
 import { CLIENT_TTFT_METHOD } from '../utils/clientTtft'
 import { colorForAvailableMemory } from '../utils/runtimeStatColors'
 import { EmbeddingModels } from './EmbeddingModels'
@@ -504,8 +505,7 @@ export struct ModelTab {
         .alignItems(VerticalAlign.Center)
         .width('100%')
         .margin({ bottom: 4 })
-        Text(this.viewModel.recentModelLoadText())
-          .fontSize(12).lineHeight(18).fontColor($r('app.color.text_muted')).width('100%')
+        ModelLoadRecordLine({ viewModel: this.viewModel, modelId: this.viewModel.selectedModelId, renderVersion: this.renderVersion })
         Button(this.viewModel.loaded ? '释放当前模型'  : '加载当前模型')
           .attributeModifier(new ActionButtonStyle(this.viewModel.loaded ? $r('app.color.button_secondary_background') : $r('app.color.button_primary_background'), this.viewModel.loaded ? $r('app.color.button_secondary_text') : $r('app.color.button_primary_text')))
           .enabled(this.controlsEnabled())
@@ -545,8 +545,7 @@ export struct ModelTab {
         onMove: (id: string, index: number) => this.viewModel.moveSpecializedModel('decision', id, index),
         onDragStateChange: (dragging: boolean) => this.setSpecializedDragging(dragging)
       })
-      Text(this.viewModel.recentModelLoadText(this.viewModel.decisionSelectedId))
-        .fontSize(12).lineHeight(18).fontColor($r('app.color.text_muted')).width('100%')
+      ModelLoadRecordLine({ viewModel: this.viewModel, modelId: this.viewModel.decisionSelectedId, renderVersion: this.renderVersion })
       if (this.decisionReady || this.viewModel.loadedDecision()) {
         Button(this.viewModel.loadedDecision() ? '释放当前模型' : this.decisionStatus === '正在加载决策模型' ? '加载中…' : '加载当前模型')
           .attributeModifier(new ActionButtonStyle(this.viewModel.loadedDecision() ? $r('app.color.button_secondary_background') : $r('app.color.button_primary_background'),

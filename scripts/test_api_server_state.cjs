@@ -72,6 +72,8 @@ console.log('PASS service capabilities use loaded models and runtime states with
 (async () => {
   const view = new context.exports.ChatViewModel();
   view.notify = view.notifyAndScroll = view.saveApiServerSettings = view.appendApiServerLog = () => {};
+  view.builtinModelInstallService.getInstalledDownloadSpec = () => undefined;
+  view.modelLoadDiagnostics = { begin() {}, markStage() {}, finish() {} };
   view.nativeService = { modelThreadInfo: () => ({ chat: { requested: 4, actual: 4 } }) };
   view.loaded = false;
   view.threadNum = 6;
@@ -180,6 +182,7 @@ console.log('PASS service capabilities use loaded models and runtime states with
   view.updateRepetitionPenalty(.8, false);
   assert.equal(view.repetitionPenalty, 1);
   view.generationDefaultsForCurrentModel = () => ({});
+  view.modelManager.currentModel = () => ({ id: 'chat-test' });
   view.ensureCurrentModelInstalled = async () => true;
   let loadedSettings;
   view.startModelLoad = () => { loadedSettings = { ...view.currentGenerationSettings(), maxNewTokens: view.maxNewTokens }; };

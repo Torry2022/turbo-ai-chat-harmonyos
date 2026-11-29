@@ -1,3 +1,4 @@
+import { ModelLoadStage } from './ModelLoadDiagnostics'
 import { LAYA_MODEL_DIRECTORY, LAYA_MODEL_FILE, LAYA_TOKENIZER_FILE,
   LAYA_MODEL_BYTES, LAYA_TOKENIZER_BYTES } from '../models/LayaModelConfig'
 import { isRerankerActive } from './RerankerService'
@@ -25,12 +26,15 @@ export function isLayaLoaded(): boolean {
   return runtimeState === 'loaded' || runtimeState === 'running'
 }
 
-export async function loadLaya(filesDir: string, threads: number = 4): Promise<number | undefined> {
+export async function loadLaya(filesDir: string, threads: number = 4,
+  onStage?: (stage: ModelLoadStage) => void): Promise<number | undefined> {
   if (!Number.isInteger(threads) || threads < 1) throw new Error('推理线程应为正整数')
   if (isRerankerActive() || runtimeState !== 'idle') throw new Error('请等待当前模型任务结束')
+  onStage?.('checking')
   if (!isLayaReady(filesDir)) throw new Error('请先下载完整的决策模型')
   setRuntimeState('loading')
   try {
+    onStage?.('runtime')
     const receipt: string = await entry.layaLoadAsync(`${filesDir}/${LAYA_MODEL_DIRECTORY}/${LAYA_MODEL_FILE}`,
       `${filesDir}/${LAYA_MODEL_DIRECTORY}/${LAYA_TOKENIZER_FILE}`, threads)
     console.info(`[ModelThreads] Laya requested=${threads} receipt=${receipt}`)

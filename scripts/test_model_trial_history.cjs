@@ -88,5 +88,38 @@ function loadService(name) {
   assert.equal(compareTrialMetric(faster, slower, 'memory').first, 1024);
   assert.equal(compareTrialMetric(faster, slower, 'memory').leading, 0);
 
-  console.log('Model trial history passed.');
+  const { ModelLoadDiagnostics, modelLoadDiagnosticText } = loadService('ModelLoadDiagnostics');
+  const model = { id: 'qwen', name: 'Qwen' };
+  const diag = new ModelLoadDiagnostics();
+  assert.equal(diag.restore(context), undefined);
+  diag.begin(model, 'chat', '2.2.0', 'pinned');
+  diag.markStage('runtime');
+  diag.finish();
+  const restarted = new ModelLoadDiagnostics();
+  assert.equal(restarted.restore(context), undefined, 'a completed load is not reported as interrupted');
+
+  restarted.begin(model, 'chat', '2.2.0', 'pinned');
+  restarted.markStage('checking');
+  const failure = restarted.finish('读不到 /data/app/private/model；/storage/PrivatePath；file://HiddenPath；https://example.test/private?key=value');
+  assert.equal(failure.outcome, 'failed');
+  assert.equal(failure.availableMemoryBytes, 4 * 1024 * 1024);
+  assert.match(modelLoadDiagnosticText(failure), /检查模型文件/);
+  assert.doesNotMatch(modelLoadDiagnosticText(failure), /private\/model|PrivatePath|HiddenPath|example\.test|key=value/);
+  const restoredFailure = new ModelLoadDiagnostics().restore(context);
+  assert.equal(restoredFailure.outcome, 'failed');
+  assert.equal(restoredFailure.modelId, model.id);
+  assert.equal(restoredFailure.stage, 'checking');
+
+  restarted.begin(model, 'chat', '2.2.0', 'pinned');
+  restarted.markStage('runtime');
+  const afterExit = new ModelLoadDiagnostics();
+  const interrupted = afterExit.restore(context);
+  assert.equal(interrupted.outcome, 'interrupted');
+  assert.equal(interrupted.stage, 'runtime');
+  assert.match(modelLoadDiagnosticText(interrupted), /加载中断，原因未记录/);
+  assert.equal(new ModelLoadDiagnostics().restore(context).outcome, 'interrupted');
+  afterExit.begin(model, 'chat', '2.2.0', 'pinned');
+  afterExit.finish();
+  assert.equal(new ModelLoadDiagnostics().restore(context), undefined);
+  console.log('Model trial history and load diagnostics passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
