@@ -10,6 +10,7 @@ import { ChatTurn, GenerationResult, GenerationSettings, PerfMetrics, Generation
 import { MAX_GENERATION_TOKENS } from '../models/ModelProfile'
 import { RuntimeSample, StorageSample } from '../models/RuntimeStats'
 import { parseAssistantText } from '../utils/thinking'
+import { CliControlError } from './CliControl'
 
 const MAX_REQUEST_BYTES: number = 1024 * 1024
 const MAX_CONNECTIONS: number = 16
@@ -23,6 +24,7 @@ export interface ApiServerConfig {
   port: number
   requireApiKey: boolean
   apiKey: string
+  localOnly?: boolean
 }
 
 export interface ApiServerModel {
@@ -547,12 +549,22 @@ export class OpenAiApiServer {
   private running: boolean = false
   private lanAddress: string = ''
 
-  constructor(callbacks: ApiServerCallbacks) {
+  private controlRequest?: (body: string) => Promise<Object>
+
+  constructor(callbacks: ApiServerCallbacks, controlRequest?: (body: string) => Promise<Object>) {
     this.callbacks = callbacks
+    this.controlRequest = controlRequest
   }
 
   isRunning(): boolean {
     return this.running
+  }
+
+  updateControlKey(key: string): void {
+    if (this.controlRequest === undefined || !this.running || !/^[0-9a-f]{64}$/.test(key)) {
+      throw new Error('控制服务未就绪')
+    }
+    this.config.apiKey = key
   }
 
   baseUrl(): string {
@@ -561,7 +573,7 @@ export class OpenAiApiServer {
   }
 
   async refreshLanAddress(port: number = this.config.port): Promise<string> {
-    this.lanAddress = await resolveLanIpv4()
+    this.lanAddress = this.config.localOnly ? '127.0.0.1' : await resolveLanIpv4()
     const host = this.lanAddress.length > 0 ? this.lanAddress : '设备局域网 IP'
     return `http://${host}:${port}`
   }
@@ -571,7 +583,7 @@ export class OpenAiApiServer {
       return this.baseUrl()
     }
     this.config = config
-    this.lanAddress = await resolveLanIpv4()
+    this.lanAddress = config.localOnly ? '127.0.0.1' : await resolveLanIpv4()
     const server = socket.constructTCPSocketServerInstance()
     this.server = server
     try {
@@ -583,10 +595,12 @@ export class OpenAiApiServer {
         this.acceptClient(client)
       })
       server.on('error', (err: Error) => {
+        if (this.controlRequest !== undefined) return
         this.callbacks.onStatus(`API 服务异常：${err.message}`)
         this.callbacks.onLog('ERROR', `服务异常：${errorMessage(err)}`)
       })
-      await server.listen({ address: '0.0.0.0', family: 1, port: config.port })
+      const address = config.localOnly || this.controlRequest !== undefined ? '127.0.0.1' : '0.0.0.0'
+      await server.listen({ address, family: 1, port: config.port })
     } catch (err) {
       this.server = undefined
       try {
@@ -599,8 +613,10 @@ export class OpenAiApiServer {
       throw new Error(errorMessage(err))
     }
     this.running = true
-    this.callbacks.onStatus('API 服务运行中')
-    this.callbacks.onLog('INFO', `服务已启动，正在监听端口 ${config.port}`)
+    if (this.controlRequest === undefined) {
+      this.callbacks.onStatus('API 服务运行中')
+      this.callbacks.onLog('INFO', `服务已启动，正在监听端口 ${config.port}`)
+    }
     return this.baseUrl()
   }
 
@@ -628,9 +644,11 @@ export class OpenAiApiServer {
       await server.close().catch((_err: Error) => {
       })
     }
-    this.callbacks.onRequestState('', false)
-    this.callbacks.onStatus('API 服务未启动')
-    this.callbacks.onLog('INFO', '服务已停止')
+    if (this.controlRequest === undefined) {
+      this.callbacks.onRequestState('', false)
+      this.callbacks.onStatus('API 服务未启动')
+      this.callbacks.onLog('INFO', '服务已停止')
+    }
   }
 
   private acceptClient(client: socket.TCPSocketConnection): void {
@@ -692,6 +710,23 @@ export class OpenAiApiServer {
   }
 
   private route(state: HttpConnectionState, request: ParsedHttpRequest): void {
+    if (this.controlRequest !== undefined) {
+      if (request.method !== 'POST' || request.path !== '/turbo/control') {
+        this.sendError(state, 404, 'not_found', '不支持该控制路径。')
+      } else if (request.headers.has('origin') || !this.config.requireApiKey || !this.config.apiKey ||
+        !this.authorized(request)) {
+        this.sendError(state, 401, 'invalid_control_key', '控制密钥无效。')
+      } else {
+        this.controlRequest(request.body).then((response: Object) => {
+          if (!state.closed) this.sendJson(state, 200, response)
+        }).catch((error: Error) => {
+          if (state.closed) return
+          if (error instanceof CliControlError) this.sendError(state, error.status, error.code, error.message)
+          else this.sendError(state, 500, 'control_failed', '命令执行失败。')
+        })
+      }
+      return
+    }
     if (request.path !== '/turbo/runtime') {
       this.callbacks.onLog('REQ', `${request.method} ${request.path}`)
     }

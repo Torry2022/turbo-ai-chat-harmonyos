@@ -27,6 +27,7 @@ export struct ApiServerTab {
   @Prop apiServerRequestCount: number = 0
   @Prop apiServerLogs: ApiServerLogEntry[] = []
   @State apiKeyVisible: boolean = false
+  @State cliKeyVisible: boolean = false
   @Prop contentWidth: number = 0
   private portInputController: TextInputController = new TextInputController()
 
@@ -312,22 +313,7 @@ export struct ApiServerTab {
         this.Label('开启后，调用 API 需携带有效的 API Key。鉴权设置和密钥在下次启动服务时生效。')
 
         if (this.apiServerRequireKey) {
-          this.Label('API Key（点击下方复制）')
-          Row() {
-            Text(this.apiKeyVisible ? this.apiServerKey : '••••••••••••••••••••••••')
-              .fontSize(12)
-              .fontColor($r('app.color.text_body'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-            .height(38)
-            .width('100%')
-            .padding({ left: 12, right: 12 })
-            .backgroundColor($r('app.color.inset'))
-            .borderRadius(8)
-            .onClick(async () => {
-              await this.copyText(this.apiServerKey, 'API Key')
-            })
+          this.KeyField(false)
 
           Row({ space: 8 }) {
             Button(this.apiKeyVisible ? '隐藏 API Key' : '显示 API Key')
@@ -354,6 +340,67 @@ export struct ApiServerTab {
       .borderRadius($r('app.float.card_radius'))
     }
     .width('100%')
+  }
+
+  @Builder
+  private KeyField(control: boolean) {
+    this.Label(control ? '控制密钥（点击下方复制）' : 'API Key（点击下方复制）')
+    Row() {
+      Text(control ? (this.cliKeyVisible ? this.viewModel.cliControlKey : '••••••••••••••••••••••••') :
+        (this.apiKeyVisible ? this.apiServerKey : '••••••••••••••••••••••••'))
+        .fontSize(12)
+        .fontColor($r('app.color.text_body'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .height(38)
+    .width('100%')
+    .padding({ left: 12, right: 12 })
+    .backgroundColor($r('app.color.inset'))
+    .borderRadius(8)
+    .id(control ? 'cli-control-copy-key' : 'api-copy-key')
+    .accessibilityText(control ? '复制控制密钥' : '复制 API Key')
+    .onClick(() => {
+      this.copyText(control ? this.viewModel.cliControlKey : this.apiServerKey, control ? '控制密钥' : 'API Key')
+    })
+  }
+
+  @Builder
+  private CliControlSettings() {
+    Column({ space: 8 }) {
+      Row() {
+        this.SectionTitle('命令行控制')
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.viewModel.cliControlEnabled })
+          .selectedColor($r('app.color.status_good'))
+          .enabled(!this.viewModel.cliControlChanging)
+          .id('cli-control-switch')
+          .onChange((enabled: boolean) => {
+            this.cliKeyVisible = false
+            this.viewModel.setCliControlEnabled(enabled)
+          })
+      }.width('100%')
+      this.Label('通过 USB 或网络调试连接后，可在电脑上用 Turbo CLI 加载模型、启停 API 服务和发起推理。关闭命令行控制或重新生成密钥后，旧密钥会失效。')
+      if (this.viewModel.cliControlEnabled) {
+        this.KeyField(true)
+        Row({ space: 8 }) {
+          Button(this.cliKeyVisible ? '隐藏控制密钥' : '显示控制密钥')
+            .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.text_secondary')))
+            .layoutWeight(1)
+            .onClick(() => { this.cliKeyVisible = !this.cliKeyVisible })
+          Button('重新生成')
+            .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.text_secondary')))
+            .layoutWeight(1)
+            .enabled(!this.viewModel.cliControlChanging)
+            .id('cli-control-regenerate')
+            .onClick(() => {
+              this.cliKeyVisible = false
+              this.viewModel.regenerateCliControlKey()
+            })
+        }.width('100%')
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(10)
+      .backgroundColor($r('app.color.card')).borderRadius($r('app.float.card_radius'))
   }
 
   @Builder
@@ -450,7 +497,10 @@ export struct ApiServerTab {
       if (this.wideLayout()) {
         Row({ space: 16 }) {
           Scroll() {
-            this.ServiceSettings()
+            Column({ space: 10 }) {
+              this.ServiceSettings()
+              this.CliControlSettings()
+            }.width('100%')
           }.layoutWeight(1).height('100%').scrollBar(BarState.Auto).align(Alignment.Top)
             .edgeEffect(EdgeEffect.Spring)
           Column() {
@@ -461,6 +511,7 @@ export struct ApiServerTab {
         Scroll(this.scroller) {
           Column({ space: 10 }) {
             this.ServiceSettings()
+            this.CliControlSettings()
             this.ServiceActivity()
           }.width('100%')
             .padding({ bottom: $r('app.float.page_scroll_bottom_padding') })

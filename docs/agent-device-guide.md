@@ -7,9 +7,17 @@
 | 确认连接和已装版本 | [识别设备](#识别设备) |
 | 下载、签名或升级 App | [下载与安装](#下载与安装) |
 | 了解 App 的常用入口 | [在 App 中操作](#在-app-中操作) |
+| 用电脑命令加载模型和推理 | [用 CLI 操作 App](#用-cli-操作-app) |
 | 给断网设备添加模型 | [准备与导入模型](#准备与导入模型) |
 | 从电脑、设备或其他程序调用 | [调用 API](#调用-api) |
 | 判断结果或处理错误 | [验收和排查](#验收和排查) |
+
+## 从仓库开始
+
+- 给到 GitHub 链接或 `Torry2022/turbo-ai-chat-harmonyos` 时，使用该仓库的 README 和本指南。只给 `turbo-ai-chat-harmonyos` 时，默认使用 [Torry2022 的仓库](https://github.com/Torry2022/turbo-ai-chat-harmonyos)。用户明确指定另一个仓库或版本时，以用户指定为准。
+- 根据上表定位任务，再查 `hdc list targets` 和目标设备上的 App。已安装且支持目标操作时可直接使用。连接多台设备时，先按名称或 ID 确定用户指定的设备。安装、启动、加载模型和启停服务均以用户交代的任务为准。
+- CLI 脚本在 `scripts/turbo.py`，Windows 启动器在 `scripts/turbo.cmd`。优先搭配同一 tag 或同一提交构建的 HAP。使用已安装的 App 时，先用 `status --json` 确认 `protocol` 为 `1`、`ready` 为 `true`，再检查 `features`。同一个版本号可能对应不同构建。
+- 需要安装时，查目标仓库的 Release 附件和校验清单。最新 Release 缺少所需功能时，可先使用 App 界面已有的入口，或经用户同意后从包含该功能的提交构建 HAP。缺少签名配置，或首次启用命令行控制时，请用户在本机完成对应操作。
 
 ## 识别设备
 
@@ -51,6 +59,34 @@ hdc -t DEVICE_ID shell bm dump -n com.torry.turbochat
 - 「API 服务」页顶部的「接口文档」可查请求格式和示例。「调用说明」会列出各类模型的准备要求。应用资源和设备状态可在「监控」查看。
 - 手机点左上角 App 图标，选择「关于」。平板宽屏从侧栏进入「设置」，在底部选择「关于」。有桌面标题栏时，从「帮助」打开同一页面。关于页提供项目来源及离线可读的开源许可。
 
+## 用 CLI 操作 App
+
+电脑需要 Python 3.8 或更新版本，以及 DevEco SDK 的 HDC。HDC 未加入 PATH 时，可把 `TURBO_HDC` 指向其可执行文件。克隆或下载这个仓库后，可以直接运行 `python scripts/turbo.py --help`。在 Windows 上，把仓库的 `scripts` 目录加入本机 PATH 后也可运行 `turbo`。命令示例使用 `turbo`，可等价替换为 `python scripts/turbo.py`。
+
+在目标设备上打开 Turbo，在「API 服务」页开启「命令行控制」，点击密钥框复制控制密钥。通过交互式密钥提示输入，或由用户将控制密钥设为当前终端的 `TURBO_CONTROL_KEY`。推理服务启用鉴权时，用同样方式提供单独的 `TURBO_API_KEY`。在本机交接密钥，避免出现在聊天、命令参数、脚本或日志。关闭命令行控制或点击「重新生成」后，旧控制密钥不能再发起命令。
+
+断网设备使用 USB 连接。运行 `hdc list targets` 找到目标 ID，再用 `--device` 或 `TURBO_DEVICE` 指定。CLI 会按次创建和清理 HDC 端口转发。控制端只监听设备回环地址，推理服务也可以用 `api start --local` 限定在设备本机。
+
+```sh
+turbo --device DEVICE_ID status --json
+turbo --device DEVICE_ID model import ./Qwen3-0.6B-MNN --json
+turbo --device DEVICE_ID model load IMPORT_RETURNED_MODEL_ID --threads 4 --wait --json
+turbo --device DEVICE_ID api start --local
+turbo --device DEVICE_ID chat "用一句话介绍自己。" --json
+```
+
+从导入结果的 `models[].id` 获取加载用的模型 ID。已有模型可先用 `model list --json` 查询。已经手动推送的对话模型用 `model scan` 注册。加载结果包含请求线程数、实际生效线程数和当前模型 ID。完整参数用 `turbo <命令> --help` 查阅。一次导入结束后再发起下一次。传输中断时，可先核对设备上的目录是否完整，完整后用 `model scan`，也可换一个目录名重新传输。
+
+命令失败时返回非零退出状态，应用错误包含 `error.code` 和 `error.message`。`invalid_control_key` 表示需检查控制密钥。连不上时，检查 App 是否打开、命令行控制是否开启、对应设备的转发是否正常。App 正在读取目录时，可稍后再查 `status`。
+
+| 任务 | 对应命令 |
+| --- | --- |
+| 查状态和已安装模型 | `status --json`、`model list --json` |
+| 推送并注册 MNN 对话模型 | `model import LOCAL_DIRECTORY`，或推送完成后用 `model scan` |
+| 加载、重新加载或释放 | `model load`、`model reload`、`model unload`。用 `--type` 指定 `chat`、`decision`、`embedding` 或 `rerank` |
+| 管理本机推理服务 | `api status`、`api start --local`、`api stop` |
+| 调用推理 | `chat "问题"`（可加 `--image PATH`）、`decide REQUEST.json`、`embed "文本"`、`rerank "查询" "文档一" "文档二"` |
+
 ## 准备与导入模型
 
 只有对话模型能在推送目录后通过扫描注册。H2O 等决策模型、向量模型和重排模型只复制文件不会加入列表。已通过模型广场安装的模型可以离线加载。安装包本身不含模型权重。
@@ -63,6 +99,8 @@ hdc -t DEVICE_ID shell bm dump -n com.torry.turbochat
 | 重排 | 可以离线加载已安装的模型。模型广场安装完成时会注册。直接推送文件没有注册入口。 |
 
 ### 推送对话模型目录
+
+已开启命令行控制时，`turbo --device DEVICE_ID model import 本地模型目录` 会完成推送和注册。已有完整目录在设备上时，可直接使用 `turbo --device DEVICE_ID model scan`。
 
 在电脑准备适配当前 App 的完整 MNN 包。检查 `config.json`、`llm_config.json`、分词器、模型及其配置引用的权重。可按模型发布页核对版本、文件大小或哈希。原始 safetensors、GGUF 或单独一个 `.mnn` 文件无法作为完整模型包导入。
 
@@ -80,7 +118,7 @@ hdc -t DEVICE_ID file send -b com.torry.turbochat Qwen3-4B-Instruct-2507-MNN /da
 
 ## 调用 API
 
-从 App 的「API 服务」页启动服务。以该页端口为准，默认是 `8080`。开启鉴权时，将本机保存的 API Key 作为 `Authorization: Bearer ...` 传入。可以在服务启动后按需加载模型。先调用 `GET /v1/models` 并从返回值读取实际模型 ID，状态码 200 但列表为空表示当前没有已加载模型。
+从 App 的「API 服务」页启动服务，或通过 CLI 执行 `turbo --device DEVICE_ID api start --local`。以实际配置端口为准，默认是 `8080`。开启鉴权时，将本机保存的 API Key 作为 `Authorization: Bearer ...` 传入。可以在服务启动后按需加载模型。先调用 `GET /v1/models` 并从返回值读取实际模型 ID，状态码 200 但列表为空表示当前没有已加载模型。
 
 | 调用程序的位置 | Base URL |
 | --- | --- |

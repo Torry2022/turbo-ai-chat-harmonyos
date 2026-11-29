@@ -212,8 +212,9 @@ export class ModelLifecycleService {
     return this.importService.pickAndImport(context, existingProfiles, folder)
   }
 
-  scanPushedModels(filesDir: string, existingProfiles: ModelProfile[]): Promise<ModelImportScanResult> {
-    return this.importService.scanPushedModelDirectories(filesDir, existingProfiles)
+  scanPushedModels(filesDir: string, existingProfiles: ModelProfile[],
+    selectedDirectory?: string): Promise<ModelImportScanResult> {
+    return this.importService.scanPushedModelDirectories(filesDir, existingProfiles, selectedDirectory)
   }
 
   updateImportedProfile(

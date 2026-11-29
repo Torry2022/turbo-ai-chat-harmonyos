@@ -5,6 +5,9 @@ import { captureGenerationConfiguration } from '../utils/generationSnapshot'
 import { ApiGenerationRun } from '../services/OpenAiApiServer'
 import { calculatePerfMetrics } from '../utils/generationText'
 import { ModelExecutionService, ModelTaskOwner } from '../services/ModelExecutionService'
+import { CLI_CONTROL_PORT, CliApiState, CliCommand, CliControlError, CliImportedModel, CliModel,
+  CliModelList, CliModelState, CliModelType, CliReady, CliScanResult, CliStatus, parseCliCommand } from '../services/CliControl'
+import { ApiServerCallbacks } from '../services/OpenAiApiServer'
 import { downloadApiImage, invalidImageError } from '../services/ApiImageDownload'
 import fs from '@ohos.file.fs'
 import { StreamingDisplay, STREAM_DISPLAY_INTERVAL_MS } from '../utils/streamingDisplay'
@@ -271,7 +274,7 @@ export class ChatViewModel {
   private modelImportService: ModelImportService = new ModelImportService()
   private statsService: RuntimeStatsService = new RuntimeStatsService()
   private speechRecognitionService: SpeechRecognitionService = new SpeechRecognitionService()
-  private apiServer: OpenAiApiServer = new OpenAiApiServer({
+  private apiCallbacks: ApiServerCallbacks = {
     embeddingModel: () => this.loadedEmbedding(),
     embeddings: (texts: string[]) => this.runApiEmbeddings(texts),
     isEmbeddingBusy: () => this.busy || this.modelLoading || this.embedder.busy,
@@ -310,7 +313,16 @@ export class ChatViewModel {
     onLog: (level: string, message: string) => {
       this.appendApiServerLog(level, message)
     }
-  })
+  }
+  private apiServer: OpenAiApiServer = new OpenAiApiServer(this.apiCallbacks)
+  private cliServer: OpenAiApiServer = new OpenAiApiServer(this.apiCallbacks, (body: string) => this.handleCliCommand(body))
+  cliControlEnabled: boolean = false
+  cliControlChanging: boolean = false
+  cliControlKey: string = ''
+  private cliMutating: boolean = false
+  private cliCatalogReady: boolean = false
+  private cliDecisionActualThreads: number = 0
+  private apiServerLocalOnly: boolean = false
   private modelStorageStats: Map<string, string> = new Map()
   private generationWorkflow: GenerationWorkflow = new GenerationWorkflow(this.nativeService, this.imageService)
   private modelLifecycleService: ModelLifecycleService = new ModelLifecycleService(
@@ -445,6 +457,11 @@ export class ChatViewModel {
     this.loadChatActionSettings()
     this.loadThinkingSettings()
     this.loadApiServerSettings()
+    this.cliControlChanging = true
+    this.restoreCliControl().catch(() => {}).finally(() => {
+      this.cliControlChanging = false
+      this.notify()
+    })
     this.resetGenerationSettings(false)
     this.historyService.onAttachmentError = () => {
       this.historyError = '对话文字已保存，但有图片未能保存。请重试。'
@@ -466,6 +483,8 @@ export class ChatViewModel {
     }).catch((err: Error) => {
       this.modelCatalogStatus = `读取模型目录失败：${formatError(err as Object)}`
       this.notify()
+    }).finally(() => {
+      this.cliCatalogReady = true
     })
     this.modelLifecycleService.loadImportedProfiles(this.filesDir).then((profiles: ModelProfile[]) => {
       this.modelManager.updateImportedProfiles(profiles, this.filesDir)
@@ -491,6 +510,7 @@ export class ChatViewModel {
   }
 
   dispose(): void {
+    this.cliServer.stop().catch(() => {})
     this.chatRequestSerial++
     this.backgroundTasks.dispose()
     this.clearModelDownloadCompletion()
@@ -1181,7 +1201,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.createApiServerKey(true)
   }
 
-  setApiServerEnabled(enabled: boolean): void {
+  async setApiServerEnabled(enabled: boolean, localOnly: boolean = false): Promise<void> {
     if (enabled && this.rejectWhileModelScanning()) {
       return
     }
@@ -1191,7 +1211,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     if (!enabled) {
       this.apiServerStartAfterModelLoad = false
       this.apiServerStarting = true
-      this.apiServer.stop().then(() => {
+      this.notify()
+      await this.apiServer.stop().then(() => {
         this.apiServerRunning = false
         this.apiServerStarting = false
         this.notify()
@@ -1224,13 +1245,16 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     }
     this.apiServerStarting = true
     this.saveApiServerSettings()
-    this.apiServer.start({
+    this.notify()
+    await this.apiServer.start({
       port,
       requireApiKey: this.apiServerRequireKey,
-      apiKey: this.apiServerKey
+      apiKey: this.apiServerKey,
+      localOnly
     }).then((address: string) => {
       this.apiServerAddress = address
       this.apiServerRunning = true
+      this.apiServerLocalOnly = localOnly
       this.apiServerStarting = false
       if (!this.backgroundTasks.computeSupported) {
         this.apiServerStatus = 'API 服务运行中，请保持应用在前台'
@@ -1993,7 +2017,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.notify()
   }
 
-  async unloadModel(): Promise<void> {
+  async unloadModel(announce: boolean = true): Promise<void> {
     if (this.rejectWhileModelScanning()) {
       return
     }
@@ -2019,9 +2043,11 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.busy = false
     this.setStatus('模型已释放', 'neutral')
     this.modelLoadMessage = '模型已从内存中释放，可重新加载。'
-    this.session.appendMessage('assistant',
-      `${this.currentModel().shortName} 已从内存中释放。当前不会继续占用推理内存；如需继续对话，请在模型页重新加载该模型，或切换并加载其他模型。`, '', false)
-    this.syncMessages()
+    if (announce) {
+      this.session.appendMessage('assistant',
+        `${this.currentModel().shortName} 已从内存中释放。当前不会继续占用推理内存；如需继续对话，请在模型页重新加载该模型，或切换并加载其他模型。`, '', false)
+      this.syncMessages()
+    }
     this.refreshStats()
     this.notify()
   }
@@ -2566,6 +2592,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       await this.modelLifecycleService.recordSuccessfulLoad(model, this.modelLoadStartedAt, Date.now(),
         this.decisionThreads, 'decision', actualThreads)
       this.decisionLoadedThreads = this.decisionThreads
+      this.cliDecisionActualThreads = actualThreads ?? 0
       if (reloading) this.toastCallback('运行配置已应用')
       this.setStatus(`${model.shortName} 决策模型已加载`, 'success')
       this.modelLoadMessage = `${model.shortName} 加载完成，可以用于决策请求。`
@@ -3003,7 +3030,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     })
   }
 
-  startModelLoad(showProgressDialog: boolean = true, announceReady: boolean = true): void {
+  async startModelLoad(showProgressDialog: boolean = true, announceReady: boolean = true): Promise<void> {
     if (this.rejectWhileModelScanning()) {
       return
     }
@@ -3027,7 +3054,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.startModelLoadTimer()
     this.notify()
 
-    this.modelLifecycleService.loadModel(
+    await this.modelLifecycleService.loadModel(
       this.filesDir,
       this.currentModel(),
       this.modelPath,
@@ -4132,6 +4159,258 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.setStatus(`启动加载失败：${formatError(err as Object)}`, 'error')
       this.notify()
     })
+  }
+
+  private async restoreCliControl(): Promise<void> {
+    if (this.context === undefined) return
+    const store = await preferences.getPreferences(this.context, 'cli-control')
+    const enabled = await store.get('enabled', false)
+    const key = await store.get('key', '')
+    if (enabled === true && typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)) {
+      await this.cliServer.start({ port: CLI_CONTROL_PORT, requireApiKey: true, apiKey: key, localOnly: true })
+      this.cliControlKey = key
+      this.cliControlEnabled = true
+    }
+  }
+
+  async setCliControlEnabled(enabled: boolean): Promise<void> {
+    if (this.cliControlChanging || enabled === this.cliControlEnabled || this.context === undefined) return
+    this.cliControlChanging = true
+    this.notify()
+    try {
+      const store = await preferences.getPreferences(this.context, 'cli-control')
+      if (enabled) {
+        const key = await this.createCliControlKey()
+        await this.cliServer.start({ port: CLI_CONTROL_PORT, requireApiKey: true, apiKey: key, localOnly: true })
+        this.cliControlKey = key
+        this.cliControlEnabled = true
+      } else {
+        await this.cliServer.stop()
+        this.cliControlEnabled = false
+        this.cliControlKey = ''
+      }
+      await store.put('key', this.cliControlKey)
+      await store.put('enabled', this.cliControlEnabled)
+      await store.flush()
+    } catch (_) {
+      await this.cliServer.stop()
+      this.cliControlEnabled = false
+      this.cliControlKey = ''
+      this.toastCallback('命令行控制设置失败，请重试')
+    } finally {
+      this.cliControlChanging = false
+      this.notify()
+    }
+  }
+
+  private async createCliControlKey(): Promise<string> {
+    const bytes = (await cryptoFramework.createRandom().generateRandom(32)).data
+    let key = ''
+    for (let i = 0; i < bytes.length; i++) key += bytes[i].toString(16).padStart(2, '0')
+    return key
+  }
+
+  async regenerateCliControlKey(): Promise<void> {
+    if (this.context === undefined || !this.cliControlEnabled || this.cliControlChanging) return
+    this.cliControlChanging = true
+    this.notify()
+    try {
+      const store = await preferences.getPreferences(this.context, 'cli-control')
+      const key = await this.createCliControlKey()
+      await store.put('key', key)
+      await store.flush()
+      this.cliServer.updateControlKey(key)
+      this.cliControlKey = key
+      this.toastCallback('控制密钥已更新，旧密钥已失效')
+    } catch (_) {
+      this.toastCallback('控制密钥更新失败，请重试')
+    } finally {
+      this.cliControlChanging = false
+      this.notify()
+    }
+  }
+
+  private cliFeatures(): string[] {
+    return ['models', 'model_import_chat', 'api', 'chat', 'decision', 'embedding', 'rerank']
+  }
+
+  private cliApiState(): CliApiState {
+    return { running: this.apiServerRunning, starting: this.apiServerStarting, port: this.apiServerPort(),
+      localOnly: this.apiServerLocalOnly, requiresKey: this.apiServerRequireKey, message: this.apiServerStatus }
+  }
+
+  private cliProfiles(type: CliModelType): ModelProfile[] {
+    if (type === 'chat') return this.modelProfiles()
+    if (type === 'decision') return this.decisionModels()
+    return type === 'embedding' ? this.embeddingProfiles : this.rerankProfiles
+  }
+
+  private cliLoaded(type: CliModelType): ApiServerModel | undefined {
+    if (type === 'chat') return this.loaded ? this.apiServerModel() : undefined
+    if (type === 'decision') return this.loadedDecision()
+    return type === 'embedding' ? this.loadedEmbedding() : this.loadedReranker()
+  }
+
+  private cliModelState(type: CliModelType): CliModelState {
+    const threads = this.nativeService.modelThreadInfo()
+    const loaded = this.cliLoaded(type)
+    const requested = type === 'chat' ? threads.chat.requested : type === 'rerank' ? threads.rerank.requested :
+      type === 'embedding' ? this.embedder.threads : this.decisionLoadedThreads
+    const actual = type === 'chat' ? threads.chat.actual : type === 'rerank' ? threads.rerank.actual :
+      type === 'embedding' ? this.embedder.threads : this.cliDecisionActualThreads
+    return { type, loaded: loaded !== undefined, id: loaded?.id ?? '', name: loaded?.name ?? '',
+      requestedThreads: loaded ? requested : 0, actualThreads: loaded ? actual : 0 }
+  }
+
+  private async cliListModels(type?: CliModelType): Promise<CliModel[]> {
+    const types: CliModelType[] = type === undefined ? ['chat', 'decision', 'embedding', 'rerank'] : [type]
+    const models: CliModel[] = []
+    for (const category of types) {
+      const loadedId = this.cliLoaded(category)?.id
+      for (const profile of this.cliProfiles(category)) {
+        const path = profile.configPath ?? `${this.filesDir}/${profile.directoryName}/config.json`
+        const installed = category === 'chat' ? await this.modelLifecycleService.isInstalled(this.filesDir, profile, path) :
+          category === 'decision' ? isDecisionReady(this.filesDir, profile) : await this.cliFileExists(path)
+        models.push({ type: category, id: profile.id, name: profile.shortName, directory: profile.directoryName,
+          installed, loaded: profile.id === loadedId })
+      }
+    }
+    return models
+  }
+
+  private async cliFileExists(path: string): Promise<boolean> {
+    try {
+      return await fs.access(path)
+    } catch (_) {
+      return false
+    }
+  }
+
+  private cliRequireIdle(): void {
+    if (!this.canReleaseLoadedModels() || this.modelScanning || this.modelImporting ||
+      this.builtinModelInstalling || this.apiServerStarting) {
+      throw new CliControlError(409, 'model_busy', '请等待当前任务结束。')
+    }
+  }
+
+  private async cliUnloadModel(type: CliModelType): Promise<void> {
+    if (this.cliLoaded(type) === undefined) return
+    if (type === 'chat') await this.unloadModel(false)
+    else await this.releaseLoadedModel(type)
+    if (this.cliLoaded(type) !== undefined) {
+      throw new CliControlError(409, 'model_unload_failed', '模型未能释放。')
+    }
+  }
+
+  private async cliLoadModel(command: CliCommand): Promise<Object> {
+    const type = command.type ?? 'chat'
+    if (command.threads !== undefined && command.threads > this.threadMax) {
+      throw new CliControlError(400, 'invalid_threads', `线程数不能超过当前设备的 ${this.threadMax} 线程。`)
+    }
+    const active = this.cliLoaded(type)
+    const id = command.model ?? (command.action === 'model.reload' ? active?.id : undefined)
+    if (typeof id !== 'string' || id.length === 0) throw new CliControlError(400, 'model_required', '请提供模型 ID。')
+    const model = this.cliProfiles(type).find((profile: ModelProfile) => profile.id === id)
+    if (model === undefined) throw new CliControlError(404, 'model_not_found', '设备上没有该模型。')
+    if (command.action === 'model.load' && active !== undefined) {
+      if (active.id === id && command.threads === undefined) return this.cliModelState(type)
+      throw new CliControlError(409, 'model_already_loaded', '请用 model reload 更换模型或应用新的线程配置。')
+    }
+    const candidates = await this.cliListModels(type)
+    if (!candidates.some((item: CliModel) => item.id === id && item.installed)) {
+      throw new CliControlError(404, 'model_not_installed', '该模型尚未安装或文件不完整。')
+    }
+    this.cliRequireIdle()
+    await this.cliUnloadModel(type)
+    if (type === 'chat') {
+      this.switchModel(id)
+      if (command.threads !== undefined) this.threadNum = command.threads
+      await this.startModelLoad(false, false)
+    } else if (type === 'decision') {
+      this.selectDecisionModel(id)
+      if (command.threads !== undefined) this.decisionThreads = command.threads
+      await this.loadDecisionModel(model)
+    } else if (type === 'embedding') {
+      this.selectEmbeddingModel(id)
+      if (command.threads !== undefined) this.embeddingThreads = command.threads
+      await this.loadEmbeddingModel(model)
+    } else {
+      this.selectReranker(id)
+      if (command.threads !== undefined) this.rerankThreads = command.threads
+      await this.loadRerankModel(model)
+    }
+    if (this.cliLoaded(type)?.id !== id) {
+      throw new CliControlError(422, 'model_load_failed', '模型未能加载。请检查模型文件和设备上的加载提示。')
+    }
+    return this.cliModelState(type)
+  }
+
+  private async handleCliCommand(body: string): Promise<Object> {
+    const command = parseCliCommand(body)
+    if (command.action === 'status') {
+      return { protocol: 1, version: this.appVersion, features: this.cliFeatures(), maxThreads: this.threadMax,
+        ready: this.cliCatalogReady, busy: this.busy || this.cliMutating, api: this.cliApiState(),
+        models: [this.cliModelState('chat'), this.cliModelState('decision'),
+          this.cliModelState('embedding'), this.cliModelState('rerank')] } as CliStatus
+    }
+    if (command.action === 'api.status') return this.cliApiState()
+    if (!this.cliCatalogReady) throw new CliControlError(503, 'app_starting', '应用正在读取模型目录。')
+    if (command.action === 'model.list') return { models: await this.cliListModels(command.type) } as CliModelList
+    if (this.cliMutating) throw new CliControlError(409, 'control_busy', '已有命令正在执行。')
+    this.cliMutating = true
+    try {
+      return await this.executeCliCommand(command)
+    } finally {
+      this.cliMutating = false
+    }
+  }
+
+  private async executeCliCommand(command: CliCommand): Promise<Object> {
+    if (command.action === 'model.prepare') {
+      if (command.directory === undefined) throw new CliControlError(400, 'invalid_directory', '缺少模型目录名。')
+      this.cliRequireIdle()
+      if (!await this.modelImportService.preparePushedModelDirectory(this.filesDir, command.directory)) {
+        throw new CliControlError(409, 'directory_exists', '同名目录已存在，请先扫描现有目录或改用其他目录名。')
+      }
+      return { ready: true } as CliReady
+    }
+    if (command.action === 'model.scan') {
+      this.cliRequireIdle()
+      this.modelScanning = true
+      this.notify()
+      try {
+        const result = await this.modelLifecycleService.scanPushedModels(this.filesDir, this.modelProfiles(), command.directory)
+        if (result.addedProfiles.length > 0) this.modelManager.updateImportedProfiles(result.profiles, this.filesDir)
+        const models = result.profiles.filter((item: ModelProfile) => command.directory === undefined ?
+          result.addedProfiles.some((added: ModelProfile) => item.id === added.id) : item.directoryName === command.directory)
+        const imported = models.map((item: ModelProfile): CliImportedModel => ({ id: item.id, name: item.shortName }))
+        return { models: imported, errors: result.errors } as CliScanResult
+      } finally {
+        this.modelScanning = false
+        this.notify()
+      }
+    }
+    if (command.action === 'model.load' || command.action === 'model.reload') {
+      this.cliRequireIdle()
+      return this.cliLoadModel(command)
+    }
+    if (command.action === 'model.unload') {
+      this.cliRequireIdle()
+      const type = command.type ?? 'chat'
+      await this.cliUnloadModel(type)
+      return this.cliModelState(type)
+    }
+    if (command.action === 'api.start' || command.action === 'api.stop') {
+      this.cliRequireIdle()
+      const enabled = command.action === 'api.start'
+      if (enabled && this.apiServerRunning && !this.apiServerLocalOnly) {
+        throw new CliControlError(409, 'api_already_running', '局域网 API 已运行，如需切换请先停止服务。')
+      }
+      await this.setApiServerEnabled(enabled, true)
+      if (this.apiServerRunning !== enabled) throw new CliControlError(409, 'api_state_failed', this.apiServerStatus)
+      return this.cliApiState()
+    }
+    throw new CliControlError(404, 'unsupported_command', '设备不支持此命令。')
   }
 
   private apiServerPort(): number {

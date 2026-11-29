@@ -143,7 +143,15 @@ export class ModelImportService {
     }
   }
 
-  async scanPushedModelDirectories(filesDir: string, existingProfiles: ModelProfile[]): Promise<ModelImportScanResult> {
+  async preparePushedModelDirectory(filesDir: string, directory: string): Promise<boolean> {
+    if (!this.isSafeImportedDirectoryName(directory)) return false
+    const root = this.importRoot(filesDir)
+    await this.ensureDir(root)
+    return !await this.exists(`${root}/${directory}`)
+  }
+
+  async scanPushedModelDirectories(filesDir: string, existingProfiles: ModelProfile[],
+    selectedDirectory?: string): Promise<ModelImportScanResult> {
     const importRoot = this.importRoot(filesDir)
     await this.ensureDir(importRoot)
 
@@ -156,6 +164,7 @@ export class ModelImportService {
     const names = await fs.listFile(importRoot)
     for (let index = 0; index < names.length; index++) {
       const directoryName = names[index]
+      if (selectedDirectory !== undefined && directoryName !== selectedDirectory) continue
       if (!this.isSafeImportedDirectoryName(directoryName) || directoryName === 'tmp') {
         skippedCount++
         continue

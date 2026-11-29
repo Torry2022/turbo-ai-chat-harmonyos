@@ -204,6 +204,8 @@ The project can serve as a development and integration reference for local AI ap
 
 ## Quick Start
 
+**Using an AI assistant?** Give it `Torry2022/turbo-ai-chat-harmonyos` or the repository URL and point it to the [device operations guide](docs/agent-device-guide.md). The guide covers HAP installation and signing, offline model import, API access over USB, and the Turbo CLI.
+
 > Starting with v2.0.0, this build uses `com.torry.turbochat` and installs separately from the former `com.example.gemma4mnn` app. Its existing models, conversations and settings remain in the old app. This release starts with a fresh data directory.
 
 ### 1. Install the app
@@ -252,6 +254,10 @@ You can minimize the download window and use the floating button to check progre
 After the model loads, return to the Chat tab and send a message. Qwen3-4B-Instruct is the default text model. MiniCPM5-1B supports thinking blocks (`<think>`). Gemma-4-E2B-it supports image input.
 
 With a physical keyboard, Enter sends from the chat input and Shift+Enter inserts a line break; the input method handles candidate selection first. Ctrl+N starts a new conversation. Esc leaves the input or closes a dismissible dialog without exiting the app. With the on-screen keyboard, use the send button. Chat content is centered with a maximum width in wide windows; opening the on-screen keyboard reduces the content area while keeping the header and input visible.
+
+### Use the Turbo CLI
+
+Open Turbo AI Chat and enable **命令行控制** (CLI control) on the API Service tab. From the repository, run `python scripts/turbo.py --help`. The CLI can import chat models, load installed models, manage the local API, and run chat, decision, embedding, and reranking requests. See the [CLI setup guide](docs/agent-device-guide.md#用-cli-操作-app) for device selection, credentials, and examples.
 
 ## Features
 

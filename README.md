@@ -204,6 +204,8 @@ Turbo AI Chat 采用原生推理链路（ArkTS → N-API → MNN → CPU），�
 
 ## 快速开始
 
+**让 AI 助手操作设备？** 给它 `Torry2022/turbo-ai-chat-harmonyos` 或仓库链接，并指向[设备操作指南](docs/agent-device-guide.md)。指南涵盖 HAP 下载与签名、离线导入模型、USB 调用 API 和 Turbo CLI。
+
 > 从 v2.0.0 起，本版使用包名 `com.torry.turbochat`，与旧包名 `com.example.gemma4mnn` 的应用分别安装。旧应用的模型、对话和设置仍保留在旧应用中；本版首次安装使用全新数据目录。
 
 ### 1. 安装应用
@@ -252,6 +254,10 @@ App 和 HAP 均不内置模型权重。打开 App → 模型页 → 模型广场
 模型加载完成后回到聊天页，发送消息即可。Qwen3-4B-Instruct 是默认文本模型，MiniCPM5-1B 支持展示思考块（`<think>`），Gemma-4-E2B-it 支持图片输入。
 
 外接键盘在聊天输入框中使用 Enter 发送、Shift+Enter 换行；中文输入法选词优先由输入法处理。Ctrl+N 开始新对话，Esc 可退出输入或关闭可取消的弹窗，不会退出 App。软键盘仍通过发送按钮发送。宽窗口下聊天区域居中限宽，软键盘弹出时缩小内容区，保留顶栏和底部输入栏。
+
+### 使用 Turbo CLI
+
+打开 Turbo AI Chat，在「API 服务」启用「命令行控制」。在仓库目录运行 `python scripts/turbo.py --help` 查看命令。CLI 可以导入对话模型、加载已安装模型、管理本机 API，并发起对话、决策、向量和重排请求。设备选择、密钥和示例见[设备操作指南](docs/agent-device-guide.md#用-cli-操作-app)。
 
 ## 功能
 
