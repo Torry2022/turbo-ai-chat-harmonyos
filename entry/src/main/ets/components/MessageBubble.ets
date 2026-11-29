@@ -8,7 +8,7 @@ import { EditQuestionConfirmDialog } from './EditQuestionConfirmDialog'
 import { ActionButtonStyle, CompactActionStyle } from './ButtonStyles'
 import { ChatMessage } from '../models/ChatTypes'
 import { MarkdownBlock, MarkdownSpan, parseInlineMarkdown, parseLightMarkdown } from '../utils/markdown'
-import { fillTableWidth, tableColumnWidths, tableWidth } from '../utils/markdownTable'
+import { CHAT_TABLE_SCROLL_PREFIX, fillTableWidth, tableColumnWidths, tableWidth } from '../utils/markdownTable'
 import { parseAssistantText } from '../utils/thinking'
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { common } from '@kit.AbilityKit'
@@ -532,6 +532,7 @@ export struct MessageBubble {
       .width('100%')
       .align(Alignment.TopStart)
       .scrollable(ScrollDirection.Horizontal)
+      .id(`${CHAT_TABLE_SCROLL_PREFIX}${this.message.id}-${blockIndex}`)
       .scrollBar(BarState.Auto)
       .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(24) })
       .onAreaChange((_oldArea: Area, area: Area) => {

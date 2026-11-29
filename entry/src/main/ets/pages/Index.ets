@@ -24,6 +24,7 @@ import { ChatContextDialog } from '../components/ChatContextDialog'
 import { ChatContextSnapshot } from '../models/ChatTypes'
 import { ChatShareDialog } from '../components/ChatShareDialog'
 import { ChatShareTurn, collectChatShareTurns } from '../utils/chatShare'
+import { CHAT_TABLE_SCROLL_PREFIX } from '../utils/markdownTable'
 import { ChatHistoryPanel } from '../components/ChatHistoryPanel'
 import { ChatRunTicker } from '../components/ChatRunTicker'
 import { DeleteModelDialog } from '../components/DeleteImportedModelDialog'
@@ -649,7 +650,15 @@ struct Index {
     .hitTestBehavior(this.activeTab === 0 ? HitTestMode.Default : HitTestMode.None)
     .accessibilityLevel(this.activeTab === 0 ? 'auto' : 'no-hide-descendants')
     .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 12 })
+      .tag('open-phone-chat-history')
       .onActionEnd((event: GestureEvent) => this.finishHistorySwipe(event)))
+    .onGestureRecognizerJudgeBegin((_event: BaseGestureEvent, current: GestureRecognizer, others: GestureRecognizer[]) => {
+      if (current.getTag() === 'open-phone-chat-history' && others.some((recognizer: GestureRecognizer) =>
+        recognizer.getEventTargetInfo()?.getId().startsWith(CHAT_TABLE_SCROLL_PREFIX))) {
+        return GestureJudgeResult.REJECT
+      }
+      return GestureJudgeResult.CONTINUE
+    })
   }
 
   @Builder

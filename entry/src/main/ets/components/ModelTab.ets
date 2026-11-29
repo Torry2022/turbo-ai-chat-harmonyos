@@ -334,6 +334,11 @@ export struct ModelTab {
           [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0] :
           [0.35, 0, 0, 0, 0, 0, 0.35, 0, 0, 0, 0, 0, 0.35, 0, 0, 0, 0, 0, 1, 0])
         .opacity(this.draggingModelId === profile.id ? 0.9 : 0.5)
+        .onGestureJudgeBegin((gesture: GestureInfo, event: BaseGestureEvent) => {
+          return gesture.type === GestureControl.GestureType.PAN_GESTURE &&
+            event.source !== SourceType.Mouse && this.draggingModelId !== profile.id ?
+            GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE
+        })
         .gesture(
           GestureGroup(GestureMode.Parallel,
             LongPressGesture({ duration: 350 })

@@ -1,5 +1,7 @@
 import { MarkdownBlock } from './markdown'
 
+export const CHAT_TABLE_SCROLL_PREFIX = 'chat-table-scroll-'
+
 export interface MarkdownTableSection {
   columns: number[]
   widths: number[]
