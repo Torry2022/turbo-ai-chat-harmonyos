@@ -54,6 +54,13 @@ The project can serve as a development and integration reference for local AI ap
 
 ## Recent Highlights
 
+**Share conversations, compare model trials, and control Turbo over USB (v2.3.0)**
+
+- **Share conversations as images.** Select one or more turns, preview a light or dark image, then save or share it. Wide tables scroll in chat and can be exported in sections. Python code blocks retain syntax highlighting in chat and shared images.
+- **Keep and compare model trials.** Browse past runs, filter by model and compare two records. Chat and trials use time to first meaningful model output for TTFT.
+- **Operate Turbo from a computer.** Use the Turbo CLI over HDC to import chat models, load models, start the API service and run inference over USB, including on offline devices.
+- **Recover from model load failures.** Retry from the dialog, copy diagnostics or check an interrupted load after reopening the app. Thread controls for all four model types respect the device limit.
+
 **Model downloads and chat model trials (v2.2.0)**
 
 - **Download tasks.** Check download progress from other tabs and resume unfinished downloads from the floating button after reopening the app.
@@ -545,7 +552,9 @@ The app uses **MNN model directory** format. Built-in models are downloaded from
 
 On the Models page, run a trial from the Currently Loaded card to test the current chat model with a fixed prompt. Open Trial History at the top of the model list. Records appear newest first and can be filtered by model. Open a single run or choose Compare to select two runs. Changing the filter keeps your selections. The details show the actual thread and token counts, client TTFT, prefill time, generation rate, and peak sampled app memory.
 
-The current version runs local inference with the **MNN CPU backend**. GPU / NPU backends are not integrated yet. All three model categories offer CPU inference thread controls under Runtime Configuration. The range starts at 1 and ends at the device’s logical CPU count, capped at 16. Chat and reranking default to 6; decision models default to 4. All three categories allow settings to be edited while loaded. Select Reload to release and reload the loaded model with the new settings. Generation parameters and thinking settings take effect on the next generation without reloading.
+If a model fails to load, you can retry or copy diagnostics from the dialog. If the app exits during loading, reopen it and select the affected model on the Models page to see the interrupted attempt.
+
+The current version runs local inference with the **MNN CPU backend**. GPU / NPU backends are not integrated yet. All four model categories offer CPU inference thread controls under Runtime Configuration. The range starts at 1 and ends at the device’s online logical CPU count, capped at 16. Chat and reranking default to 6. Decision and embedding models default to 4. Settings can be edited while a model is loaded. Select Reload to release and reload the loaded model with the new settings. Generation parameters and thinking settings take effect on the next generation without reloading.
 
 To build MNN yourself, use the pinned commit above with the repository's [PowerShell](scripts/build_mnn_ohos.ps1) or [Shell](scripts/build_mnn_ohos.sh) build script. Specify the source directory with the `-MnnRoot` parameter or the `MNN_ROOT` environment variable, respectively. Build version and patch details are recorded in `BUILD_INFO.json`.
 
