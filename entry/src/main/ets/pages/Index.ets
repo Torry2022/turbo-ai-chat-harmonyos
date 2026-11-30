@@ -610,6 +610,7 @@ struct Index {
         })
       }
       ChatTab({
+        availableHeight: this.windowHeight > 0 ? this.windowHeight : 560,
         onShareImage: (replyId: number): void => { this.openChatShare(replyId) },
         previewTopInset: this.topInset + (this.desktopTitleVisible ? this.desktopTitleHeight : 0),
         previewBottomInset: this.bottomInset,

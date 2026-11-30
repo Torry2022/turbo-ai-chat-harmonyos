@@ -10,7 +10,7 @@ function numberText(value: number | undefined, suffix: string = ''): string {
   return value !== undefined && Number.isFinite(value) ? `${Math.round(value * 100) / 100}${suffix}` : '未记录'
 }
 
-export function generationDetailRows(message: ChatMessage): RunDetailRow[] {
+export function generationDetailRows(message: ChatMessage, includeGenerationSpeed: boolean = false): RunDetailRow[] {
   const metrics = message.perfMetrics
   const config = metrics?.configuration
   const settings = config?.settings
@@ -26,6 +26,11 @@ export function generationDetailRows(message: ChatMessage): RunDetailRow[] {
     { label: '解码阶段', value: numberText(metrics?.nativeTiming?.decodeMs, ' ms') },
     { label: '视觉处理', value: numberText(metrics?.nativeTiming?.visionMs, ' ms') }
   ]
+  const speed = metrics?.tokensPerSec
+  if (includeGenerationSpeed && speed !== undefined && Number.isFinite(speed) && speed > 0) {
+    const estimated = metrics?.tokensEstimated ? '约 ' : ''
+    rows.push({ label: '生成速度', value: `${estimated}${numberText(speed, ' tok/s')}` })
+  }
   if (config === undefined) {
     rows.push({ label: '生成配置', value: '此条历史回答未保存' })
     return rows
@@ -47,6 +52,11 @@ export function generationDetailRows(message: ChatMessage): RunDetailRow[] {
     { label: '存在惩罚', value: numberText(settings?.presencePenalty) },
     { label: '惩罚窗口', value: numberText(settings?.penaltyWindow) }
   ])
+}
+
+export function generationDetailsText(message: ChatMessage): string {
+  const lines = generationDetailRows(message, true).map(row => `${row.label}：${row.value}`)
+  return ['运行记录', ...lines].join('\n')
 }
 
 // Export only approved numeric/configuration fields. Never serialize the message or settings wholesale.

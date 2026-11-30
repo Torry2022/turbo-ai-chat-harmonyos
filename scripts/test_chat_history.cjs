@@ -1928,11 +1928,11 @@ add('generated Markdown survives finalization, storage and answer extraction', a
   assert.equal(parseAssistantText(restored.messages[1].content).answer, text);
 });
 
-add('run export excludes conversation content and private cache identity while retaining saved settings', async () => {
-  const { generationDetailsJson, generationDetailRows } = load(path.join(ets, 'utils/generationDetails.ets'));
+add('run copy and export retain saved settings while excluding conversation content and private cache identity', async () => {
+  const { generationDetailsJson, generationDetailsText, generationDetailRows } = load(path.join(ets, 'utils/generationDetails.ets'));
   const message = { id: 1, role: 'assistant', content: 'private-answer', imageUri: '/private/image',
     modelName: 'saved-model', stopReason: 'user_stop', perfMetrics: {
-      ttft: 12, tpot: 2, tokensPerSec: 500, tokens: 6,
+      ttft: 12, ttftMethod: 'client_model_text_v1', tpot: 2, tokensPerSec: 500, tokens: 6,
       nativeTiming:{prefillMs:1,decodeMs:2,visionMs:0,privateNote:'private-native'},
       configuration: { maxNewTokens: 64,
         environment:{appVersion:'2.0.0',appVersionCode:2000000,deviceModel:'test',osVersion:'test',privateNote:'private-env'},
@@ -1944,6 +1944,15 @@ add('run export excludes conversation content and private cache identity while r
   assert.equal(exported.includes('private'), false);
   assert.equal(JSON.parse(exported).metrics.configuration.settings.temperature, 0.3);
   assert.equal(JSON.parse(exported).stopReason, 'user_stop');
+  const copied = generationDetailsText(message);
+  assert.equal(copied.includes('private'), false);
+  const lines = copied.split('\n');
+  assert.equal(lines[0], '运行记录');
+  assert.ok(lines.includes('首字时延（TTFT）：12 ms'));
+  assert.ok(lines.includes('生成速度：500 tok/s'));
+  assert.ok(lines.includes('实际线程：6'));
+  assert.ok(lines.includes('Temperature：0.3'));
+  assert.equal(generationDetailsText({modelName:'old-model'}).includes('生成速度'), false);
   const old = generationDetailRows({modelName:'old-model'});
   assert.equal(old.find(row => row.label === '模型').value, 'old-model');
   assert.equal(old.find(row => row.label === '生成配置').value, '此条历史回答未保存');

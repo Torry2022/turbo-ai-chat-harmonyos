@@ -9,11 +9,27 @@ export struct GenerationDetailsDialog {
     includeInContext: false, thinkingExpanded: false }
   onClose: () => void = () => {}
   onExport: () => void = () => {}
+  onCopy: () => void = () => {}
+  availableHeight: number = 560
+  @State private closePressed: boolean = false
 
   build() {
     Column({ space: 16 }) {
-      Text('运行详情').fontSize(20).fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_title')).width('100%')
+      Row() {
+        Text('运行详情').fontSize(20).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title')).layoutWeight(1)
+        Button({ type: ButtonType.Normal }) {
+          Image(this.closePressed ? $r('app.media.model_market_close_icon_pressed') :
+            $r('app.media.model_market_close_icon')).width(24).height(24)
+        }
+        .width(40).height(40).backgroundColor(Color.Transparent)
+        .accessibilityText('关闭运行详情')
+        .hoverEffect(HoverEffect.Auto)
+        .onTouch((event: TouchEvent) => {
+          this.closePressed = event.type === TouchType.Down
+        })
+        .onClick(() => this.onClose())
+      }.width('100%')
       Scroll() {
         Column({ space: 12 }) {
           ForEach(generationDetailRows(this.message), (row: RunDetailRow) => {
@@ -26,14 +42,17 @@ export struct GenerationDetailsDialog {
           Text('首字时延计至应用收到模型输出，思考内容计入。推理阶段耗时可能重叠。')
             .fontSize(12).lineHeight(18).fontColor($r('app.color.text_muted')).width('100%')
         }.width('100%').padding({ right: 12 })
-      }.constraintSize({ maxHeight: 380 }).width('100%')
+      }.width('100%').align(Alignment.TopStart)
+        // Leave room for the header, footer, padding and window margins.
+        .constraintSize({ maxHeight: Math.max(1, Math.min(380, this.availableHeight - 184)) })
+        .scrollBar(BarState.Auto)
       Row({ space: 10 }) {
-        Button('关闭', { type: ButtonType.Normal })
-          .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
-          .layoutWeight(1).onClick(this.onClose)
         Button('导出记录', { type: ButtonType.Normal })
-          .attributeModifier(new ActionButtonStyle($r('app.color.button_primary_background'), $r('app.color.button_primary_text')))
+          .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
           .layoutWeight(1).onClick(this.onExport)
+        Button('复制记录', { type: ButtonType.Normal })
+          .attributeModifier(new ActionButtonStyle($r('app.color.button_primary_background'), $r('app.color.button_primary_text')))
+          .layoutWeight(1).onClick(this.onCopy)
       }.width('100%')
     }.padding(18).width('90%').constraintSize({ maxWidth: 480 })
       .backgroundColor($r('app.color.dialog')).border({ width: 1, color: $r('app.color.border') })

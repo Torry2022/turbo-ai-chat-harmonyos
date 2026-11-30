@@ -3,6 +3,7 @@ import { CodeBlockText } from './CodeBlockText'
 import { codeLanguageLabel, highlightCode } from '../utils/codeHighlight'
 import { canShareChatReply } from '../utils/chatShare'
 import { GenerationDetailsDialog } from './GenerationDetailsDialog'
+import { generationDetailsText } from '../utils/generationDetails'
 import { ChatDataService } from '../services/ChatDataService'
 import fileUri from '@ohos.file.fileuri'
 import { StreamingText } from './StreamingText'
@@ -33,6 +34,7 @@ export struct MessageBubble {
   onToggleThinking: (messageId: number) => void = (_messageId: number) => {}
   onAnswerSelection: () => void = () => {}
   @Prop canSelectVersion: boolean = false
+  @Prop availableHeight: number = 560
   onSelectVersion: (index: number) => void = (_index: number) => {}
   @Prop canRegenerate: boolean = false
   @Prop canEdit: boolean = false
@@ -59,11 +61,18 @@ export struct MessageBubble {
     maskColor: $r('app.color.scrim')
   })
   private detailsDialog: CustomDialogController = new CustomDialogController({
-    builder: GenerationDetailsDialog({ message: this.message,
-      onClose: (): void => { this.detailsDialog.close() }, onExport: (): void => { this.exportRun() } }),
+    builder: GenerationDetailsDialog({ message: this.message, availableHeight: this.availableHeight,
+      onClose: (): void => { this.detailsDialog.close() }, onExport: (): void => { this.exportRun() },
+      onCopy: (): void => { this.copyRun() } }),
     alignment: DialogAlignment.Center, customStyle: true, autoCancel: true,
     maskColor: $r('app.color.scrim')
   })
+
+  private async copyRun(): Promise<void> {
+    try {
+      if (await this.copyText(generationDetailsText(this.message))) this.showLinkToast('运行记录已复制')
+    } catch (_) { this.showLinkToast('复制失败，请重试') }
+  }
 
   private async exportRun(): Promise<void> {
     try {

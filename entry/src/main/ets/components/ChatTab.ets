@@ -17,6 +17,7 @@ export struct ChatTab {
   @Prop @Watch('onActiveChange') active: boolean = false
   @Prop @Watch('onKeyboardVisibilityChange') keyboardVisible: boolean = false
   @Prop dialogVisible: boolean = false
+  @Prop availableHeight: number = 560
   @Prop previewTopInset: number = 0
   @Prop previewBottomInset: number = 0
   @Prop contentInset: number = 0
@@ -541,6 +542,7 @@ export struct ChatTab {
               } else {
             MessageBubble({
               message: this.messageForRender(message, this.renderVersion),
+              availableHeight: this.availableHeight,
               onPreviewImage: (uri: string) => this.openImagePreview(uri),
               canRegenerate: this.viewModel.canRegenerateAnswer(message.id),
               canSelectVersion: this.viewModel.canManageConversations(),
