@@ -65,22 +65,25 @@ console.log('PASS thinking controls follow actual template branches and model de
 const source = fs.readFileSync(path.join(root,'state/ChatViewModel.ets'),'utf8');
 const ast = ts.createSourceFile('view.ts',source,ts.ScriptTarget.Latest,true);
 const declaration = ast.statements.find(node => ts.isClassDeclaration(node) && node.name.text==='ChatViewModel');
-const names=['settingFeedback','loadThinkingSettings','refreshThinkingMode','setThinkingEnabled','resetThinkingMode','saveThinkingSettings','currentGenerationSettings','contextWindowTokens'];
+const names=['settingFeedback','loadThinkingSettings','refreshThinkingMode','setThinkingEnabled','resetThinkingMode','saveThinkingSettings','currentGenerationSettings','contextWindowTokens','contextWindowStatus'];
 const members=declaration.members.filter(node=>node.name && (names.includes(node.name.getText(ast)) || node.name.getText(ast).startsWith('thinking')));
 let read = async name => name.endsWith('llm_config.json') ? llm : '{}';
+let stat = async () => ({});
 const store = new Map();
 const Subject = vm.runInNewContext(compile(`class Subject { ${members.map(node=>node.getText(ast)).join('\n')} }`)+'\nSubject', {
-  fs:{readText:name=>read(name)},modelThinkingSupport,...contextWindow,
+  fs:{readText:name=>read(name),stat:name=>stat(name)},modelThinkingSupport,...contextWindow,
   preferences:{getPreferences:async()=>({get:async(key,fallback)=>store.get(key)??fallback,put:async(key,value)=>store.set(key,value),flush:async()=>{}})}
 });
 Object.assign(Subject.prototype, {
-  currentModel() { return { id: this.selectedModelId }; },
+  currentModel() { return { id: this.selectedModelId, directoryName: this.selectedModelId }; },
   refreshModelUsage() {}
 });
 const flush=async()=>{for(let i=0;i<20;i++) await Promise.resolve();};
 (async()=>{
   const view=new Subject();Object.assign(view,{context:{},selectedModelId:'model-a',modelPath:'/a/config.json',notify:()=>{},toastCallback:message=>{assert.equal(message, '下次生成使用此思考设置');}});
   await view.loadThinkingSettings();await flush();assert.equal(view.thinkingSupported,true);assert.equal(view.thinkingEnabled,true);
+  assert.equal(view.contextWindowStatus,'default');
+  assert.equal(view.contextWindowTokens,8192);
   assert.equal(view.currentGenerationSettings().thinkingEnabled,undefined,'untouched settings preserve the native model default');
   view.setThinkingEnabled(false);await flush();assert.equal(view.currentGenerationSettings().thinkingEnabled,false);
   assert.equal(JSON.parse(store.get('models'))['model-a'],false);
@@ -95,19 +98,40 @@ const flush=async()=>{for(let i=0;i<20;i++) await Promise.resolve();};
   const waits=new Map();read=name=>new Promise(resolve=>waits.set(name,resolve));
   view.modelPath='/slow/config.json';view.refreshThinkingMode();view.modelPath='/new/config.json';view.refreshThinkingMode();
   assert.equal(view.contextWindowTokens, 0);
+  assert.equal(view.contextWindowStatus, 'reading');
   waits.get('/new/config.json')('{"llm_config":"metadata.json","text_config":{"context_length":6144}}');
   await flush();
   waits.get('/new/metadata.json')(JSON.stringify({ ...JSON.parse(llm), text_config: { max_position_embeddings: 4096 } }));
   await flush();
   assert.equal(view.thinkingSupported,true);
   assert.equal(view.contextWindowTokens,4096);
+  assert.equal(view.contextWindowStatus,'declared');
   waits.get('/slow/config.json')('{"max_position_embeddings":2048}');await flush();
   waits.get('/slow/llm_config.json')('{}');await flush();
   assert.equal(view.thinkingSupported,true,'stale reads cannot hide the current switch');
   assert.equal(view.contextWindowTokens,4096,'stale reads cannot replace the selected model context window');
   read=async()=>{throw Error('missing config');};view.refreshThinkingMode();await flush();assert.equal(view.thinkingSupported,false);assert.equal(view.currentGenerationSettings().thinkingEnabled,undefined);
   assert.equal(view.contextWindowTokens,0);
-  console.log('PASS model/path changes reject stale reads and missing templates hide the control');
+  assert.equal(view.contextWindowStatus,'unavailable');
+  read=async()=>'{invalid json';view.refreshThinkingMode();await flush();
+  assert.equal(view.contextWindowTokens,0);
+  assert.equal(view.contextWindowStatus,'unavailable');
+  view.filesDir='/models';view.modelPath='/models/model-a/config.json';
+  view.builtinModelInstallService={getDownloadSpec:()=>({id:'model-a'})};
+  read=async()=>{throw Error('missing config');};
+  view.refreshThinkingMode();await flush();
+  assert.equal(view.contextWindowStatus,'unavailable','a managed model with an existing directory needs a configuration check');
+  stat=async()=>{throw {code:13900002};};
+  view.refreshThinkingMode();await flush();
+  assert.equal(view.contextWindowStatus,'notInstalled');
+  assert.equal(view.contextWindowTokens,0);
+  view.modelPath='/custom/config.json';view.refreshThinkingMode();await flush();
+  assert.equal(view.contextWindowStatus,'unavailable','a missing custom path should point to the configuration');
+  read=async name=>name.endsWith('llm_config.json')?'{}':'{"context_length":8192}';
+  view.refreshThinkingMode();await flush();
+  assert.equal(view.contextWindowTokens,8192);
+  assert.equal(view.contextWindowStatus,'declared','an explicit 8192 differs from the default of the same size');
+  console.log('PASS context window distinguishes reading, unreadable configuration, default and declared limits');
   const received=[];
   const native={generateChatStream:async(_turns,_limit,settings,_chunk,title)=>{received.push({settings,title});return {};},generateImageChatStream:async(_turns,_images,_limit,settings)=>{received.push({settings});return {};}};
   const {NativeInferenceService}=moduleFrom('services/NativeInferenceService.ets',id=>{

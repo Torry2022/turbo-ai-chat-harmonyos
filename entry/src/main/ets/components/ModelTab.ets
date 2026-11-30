@@ -34,6 +34,7 @@ const WIDE_MODEL_PAGE_WIDTH: number = 800
 @Component
 export struct ModelTab {
   private scroller: Scroller = new Scroller()
+  private revealConfigField: boolean = false
   @Prop @Watch('updateResourceSampling') active: boolean = false
   @State private resourceStats: RuntimeStats = EMPTY_RUNTIME_STATS
   private resourceTimer: number = -1
@@ -498,7 +499,8 @@ export struct ModelTab {
         .width('100%')
         .margin({ bottom: 4 })
         ModelLoadRecordLine({ viewModel: this.viewModel, modelId: this.viewModel.selectedModelId, renderVersion: this.renderVersion })
-        Button(this.viewModel.loaded ? '释放当前模型'  : '加载当前模型')
+        Button(this.viewModel.loaded ? '释放当前模型' :
+          this.viewModel.contextWindowStatus === 'notInstalled' ? '下载模型' : '加载当前模型')
           .attributeModifier(new ActionButtonStyle(this.viewModel.loaded ? $r('app.color.button_secondary_background') : $r('app.color.button_primary_background'), this.viewModel.loaded ? $r('app.color.button_secondary_text') : $r('app.color.button_primary_text')))
           .enabled(this.controlsEnabled())
           .width('100%')
@@ -934,7 +936,12 @@ export struct ModelTab {
               .fontSize(12)
               .width('100%')
           }
-          .width('100%')
+          .width('100%').id('chat-runtime-config-path')
+          .onAreaChange(() => {
+            if (!this.revealConfigField) return
+            this.revealConfigField = false
+            this.scrollToChatConfig()
+          })
           Column({ space: 4 }) {
             Row() {
               Text('推理线程')
@@ -1133,6 +1140,28 @@ export struct ModelTab {
     .borderRadius($r('app.float.card_radius'))
   }
 
+  private scrollToChatConfig(): void {
+    const context = this.getUIContext()
+    const components = context.getComponentUtils()
+    const field = components.getRectangleById('chat-runtime-config-path')
+    const viewport = components.getRectangleById('models-scroll')
+    const offset = this.scroller.currentOffset().yOffset
+    this.scroller.scrollTo({
+      xOffset: 0,
+      yOffset: Math.max(0, offset + context.px2vp(field.windowOffset.y - viewport.windowOffset.y) - 12),
+      animation: { duration: 200, curve: Curve.EaseOut }
+    })
+  }
+
+  private checkChatConfig(): void {
+    if (this.chatRuntimeOverride ?? this.usesWideLayout) {
+      this.scrollToChatConfig()
+      return
+    }
+    this.revealConfigField = true
+    this.chatRuntimeOverride = true
+  }
+
   @Builder
   private ContextCard() {
     Column({ space: 6 }) {
@@ -1153,11 +1182,30 @@ export struct ModelTab {
               .fontColor($r('app.color.text_muted'))
           }.id('model-context-window-value')
         } else {
-          Text('待检测').fontSize(12).fontColor($r('app.color.text_muted'))
+          Text(this.viewModel.contextWindowStatus === 'reading' ? '读取中' :
+            this.viewModel.contextWindowStatus === 'notInstalled' ? '未安装' : '无法读取配置')
+            .fontSize(12).fontColor($r('app.color.text_muted')).id('model-context-window-status')
         }
-      }.width('100%')
+      }.width('100%').height(28)
       Text('输入与预留输出均计入窗口长度')
+        .id('model-context-window-hint')
         .fontSize(11).lineHeight(17).fontColor($r('app.color.text_model_hint')).width('100%')
+      if (this.viewModel.contextWindowStatus === 'default' || this.viewModel.contextWindowStatus === 'notInstalled') {
+        Text(this.viewModel.contextWindowStatus === 'default' ? '模型未声明窗口长度，当前采用应用默认上限' :
+          '安装模型后显示窗口长度')
+          .id('model-context-window-detail')
+          .fontSize(11).lineHeight(17).fontColor($r('app.color.text_model_hint')).width('100%')
+      } else if (this.viewModel.contextWindowStatus === 'unavailable') {
+        Text() {
+          Span('请核对')
+          Span('配置文件路径')
+            .fontColor($r('app.color.link_markdown'))
+            .decoration({ type: TextDecorationType.Underline })
+            .onClick(() => this.checkChatConfig())
+          Span('是否正确，并确认文件存在')
+        }.id('model-context-window-detail')
+          .fontSize(11).lineHeight(17).fontColor($r('app.color.text_model_hint')).width('100%')
+      }
     }
     .width('100%')
     .padding(12)
@@ -1325,6 +1373,7 @@ export struct ModelTab {
     }
     .width('100%')
     .height('100%')
+    .id('models-scroll')
     .onAreaChange((oldArea: Area, newArea: Area) => {
       if (oldArea.width !== newArea.width || oldArea.height !== newArea.height) {
         this.cancelModelDrag()

@@ -15,7 +15,7 @@ import util from '@ohos.util'
 import { modelThinkingSupport } from '../utils/modelThinking'
 import { RerankerService } from '../services/RerankerService'
 import { ConversationTitleService, ConversationTitleRequest, conversationTitleSignature } from '../services/ConversationTitleService'
-import { deviceInfo, pasteboard } from '@kit.BasicServicesKit'
+import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { decide, loadDecision, isDecisionLoaded, isDecisionReady, DecisionRuntimeState, observeDecisionRuntime, releaseDecision, loadedDecisionModel } from '../services/DecisionService'
 import { LAYA_MODEL_ID, LAYA_MODEL_DIRECTORY } from '../models/LayaModelConfig'
 import { ChatConversation, ChatConversationSummary, ChatHistorySearchResult, conversationTitle } from '../models/ChatHistoryTypes'
@@ -196,6 +196,7 @@ export class ChatViewModel {
   modelDownloadDiscarding: boolean = false
   thinkingSupported: boolean = false
   contextWindowTokens: number = 0
+  contextWindowStatus: 'reading' | 'unavailable' | 'notInstalled' | 'default' | 'declared' = 'reading'
   thinkingEnabled: boolean = true
   private thinkingDefaultEnabled: boolean = true
   private thinkingOverrides: Record<string, boolean | undefined> = {}
@@ -3479,6 +3480,9 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.busy = false
       this.builtinModelInstallProgress = 100
       this.setStatus(`${spec.displayName} 安装完成`, 'success')
+      if ((spec.modelType ?? 'chat') === 'chat' && this.selectedModelId === spec.modelId) {
+        this.refreshThinkingMode()
+      }
       this.showBuiltinModelInstallDialog = false
       this.clearModelDownloadTask()
       this.refreshModelMarketInstallStates()
@@ -4107,21 +4111,40 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const serial = ++this.thinkingReadSerial
     const id = this.selectedModelId
     const path = this.modelPath
-    this.refreshModelUsage(this.currentModel(), path)
+    const model = this.currentModel()
+    this.refreshModelUsage(model, path)
     this.thinkingSupported = false
     this.contextWindowTokens = 0
+    this.contextWindowStatus = 'reading'
     const root = path.substring(0, path.lastIndexOf('/'))
     fs.readText(path).then(async (config: string): Promise<void> => {
+      const parsed = JSON.parse(config) as Object | null
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid model configuration')
+      }
       const metadata = await fs.readText(`${root}/${modelMetadataFilename(config)}`).catch(() => '')
       if (serial !== this.thinkingReadSerial || id !== this.selectedModelId || path !== this.modelPath) return
-      this.contextWindowTokens = chatContextWindowTokens(declaredContextTokens(config, metadata))
+      const declared = declaredContextTokens(config, metadata)
+      this.contextWindowTokens = chatContextWindowTokens(declared)
+      this.contextWindowStatus = declared === 0 ? 'default' : 'declared'
       const support = modelThinkingSupport(config, metadata)
       this.thinkingSupported = support.supported
       this.thinkingDefaultEnabled = support.defaultEnabled
       this.thinkingEnabled = this.thinkingOverrides[id] ?? support.defaultEnabled
       this.notify()
-    }).catch(() => {
-      if (serial === this.thinkingReadSerial) { this.thinkingSupported = false; this.notify() }
+    }).catch(async () => {
+      if (serial !== this.thinkingReadSerial || id !== this.selectedModelId || path !== this.modelPath) return
+      if (this.contextWindowStatus === 'reading') {
+        const managedPath = path === `${this.filesDir}/${model.directoryName}/config.json` &&
+          this.builtinModelInstallService.getDownloadSpec(model) !== undefined
+        const fileNotFound = 13900002
+        const directoryMissing = managedPath && await fs.stat(root).then(() => false)
+          .catch((err: BusinessError) => err.code === fileNotFound)
+        if (serial !== this.thinkingReadSerial || id !== this.selectedModelId || path !== this.modelPath) return
+        this.contextWindowStatus = directoryMissing ? 'notInstalled' : 'unavailable'
+      }
+      this.thinkingSupported = false
+      this.notify()
     })
   }
 
