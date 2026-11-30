@@ -28,7 +28,7 @@ import { LocalModelBenchmark, LocalBenchmarkRecord, LocalBenchmarkResult } from 
 import { ModelLoadAttempt, ModelLoadDiagnostics, modelLoadDiagnosticText } from '../services/ModelLoadDiagnostics'
 import cryptoFramework from '@ohos.security.cryptoFramework'
 import { ChatContextSnapshot, ChatMessage, ChatTurn, ImagePayload, GenerationResult, GenerationSettings, PerfMetrics } from '../models/ChatTypes'
-import { declaredContextTokens, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
+import { chatContextWindowTokens, declaredContextTokens, modelMetadataFilename, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
 import { ImportedModelDraft } from '../models/ImportedModelTypes'
 import {
   CatalogModelType,
@@ -192,6 +192,7 @@ export class ChatViewModel {
   lastModelLoadIssue?: ModelLoadAttempt
   modelDownloadDiscarding: boolean = false
   thinkingSupported: boolean = false
+  contextWindowTokens: number = 0
   thinkingEnabled: boolean = true
   private thinkingDefaultEnabled: boolean = true
   private thinkingOverrides: Record<string, boolean | undefined> = {}
@@ -3606,7 +3607,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const settings = this.currentGenerationSettings()
     const maxNewTokens = this.maxNewTokens
     const selection = this.session.composeContext(requestModel.systemPrompt, text,
-      this.currentContextMessageLimit(), replacingQuestionId)
+      undefined, replacingQuestionId)
     selection.turns[selection.turns.length - 1].imageUri = attachedImage
     const images = selection.turns.filter((turn: ChatTurn) => (turn.imageUri ?? '').length > 0)
     if (images.length > 1) {
@@ -3631,14 +3632,16 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       if (contextImage.length > 0) imagePayload = await this.imageService.buildImagePayload(contextImage)
       prepared = await prepareChatContext(selection, this.session.messages, maxNewTokens, contextImage.length > 0,
         (turns: ChatTurn[]) => this.nativeService.prepareChatInput(turns, settings,
-          turns.some((turn: ChatTurn) => (turn.imageUri ?? '').length > 0), imagePayload, execution))
+          turns.some((turn: ChatTurn) => (turn.imageUri ?? '').length > 0), imagePayload, execution), deviceInfo.deviceType === 'phone',
+        (turns: ChatTurn[]) => this.nativeService.prepareChatInput(turns, settings, false, undefined, execution),
+        () => this.generationStopping || requestSerial !== this.chatRequestSerial)
       if (requestSerial !== this.chatRequestSerial) { execution?.release(); return }
       if (this.generationStopping || prepared.exceedsContext) {
         this.busy = false
         this.generating = false
         this.generationStopping = false
         const message = prepared.exceedsContext ?
-          '问题和预留输出超过模型的上下文长度，请缩短问题或降低最大输出' : '已取消准备'
+          '本次输入和预留输出超过可用上下文，请缩短问题或降低最大输出' : '已取消准备'
         this.setStatus(message, 'warning')
         if (prepared.exceedsContext) this.toastCallback(message)
         this.notify()
@@ -3647,11 +3650,12 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       }
     } catch (error) {
       if (requestSerial !== this.chatRequestSerial) { execution?.release(); return }
-      console.error(`Chat preparation failed: ${formatError(error as Object)}`)
+      const stopped = this.generationStopping
+      if (!stopped) console.error(`Chat preparation failed: ${formatError(error as Object)}`)
       this.busy = false
       this.generating = false
       this.generationStopping = false
-      this.setStatus('准备对话失败，请重试', 'error')
+      this.setStatus(stopped ? '已取消准备' : '准备对话失败，请重试', stopped ? 'neutral' : 'error')
       this.notify()
       execution?.release()
       return
@@ -4063,18 +4067,6 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     })
   }
 
-  currentContextMessageLimit(): number {
-    const model = this.currentModel()
-    if (model.contextMessageLimit !== undefined) {
-      const rounded = Math.max(0, Math.round(model.contextMessageLimit))
-      return rounded - rounded % 2
-    }
-    if (model.source === 'imported') {
-      return 0
-    }
-    return 6
-  }
-
   private syncMessages(): void {
     this.messages = this.session.messages
     this.scheduleHistorySave()
@@ -4115,10 +4107,13 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const path = this.modelPath
     this.refreshModelUsage(this.currentModel(), path)
     this.thinkingSupported = false
+    this.contextWindowTokens = 0
     const root = path.substring(0, path.lastIndexOf('/'))
-    Promise.all([fs.readText(path), fs.readText(`${root}/llm_config.json`)]).then((texts: string[]) => {
+    fs.readText(path).then(async (config: string): Promise<void> => {
+      const metadata = await fs.readText(`${root}/${modelMetadataFilename(config)}`).catch(() => '')
       if (serial !== this.thinkingReadSerial || id !== this.selectedModelId || path !== this.modelPath) return
-      const support = modelThinkingSupport(texts[0], texts[1])
+      this.contextWindowTokens = chatContextWindowTokens(declaredContextTokens(config, metadata))
+      const support = modelThinkingSupport(config, metadata)
       this.thinkingSupported = support.supported
       this.thinkingDefaultEnabled = support.defaultEnabled
       this.thinkingEnabled = this.thinkingOverrides[id] ?? support.defaultEnabled

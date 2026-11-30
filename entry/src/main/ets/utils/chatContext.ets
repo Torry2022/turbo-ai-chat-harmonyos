@@ -1,10 +1,14 @@
 import { ChatContextSelection, ChatMessage, ChatTurn, PreparedChatInput } from '../models/ChatTypes'
 
 interface ContextConfig {
+  llm_config?: string
   max_position_embeddings?: number
   context_length?: number
   text_config?: ContextConfig
 }
+
+const MAX_CHAT_CONTEXT_TOKENS = 8192
+const UNKNOWN_MODEL_HISTORY_INPUT_TOKENS = 2048
 
 export interface PreparedChatContext {
   selection: ChatContextSelection
@@ -13,38 +17,118 @@ export interface PreparedChatContext {
   exceedsContext: boolean
 }
 
-export function declaredContextTokens(configText: string): number {
+function readContextConfig(text: string): ContextConfig | undefined {
   try {
-    const config = JSON.parse(configText) as ContextConfig
-    const text = config.text_config ?? config
-    const tokens = text.max_position_embeddings ?? text.context_length
-    return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 2147483647 ? tokens : 0
+    return JSON.parse(text) as ContextConfig
   } catch (_) {
-    return 0
+    return undefined
   }
+}
+
+export function modelMetadataFilename(configText: string): string {
+  const name = readContextConfig(configText)?.llm_config
+  return typeof name === 'string' ? name : 'llm_config.json'
+}
+
+export function declaredContextTokens(configText: string, metadataText: string = ''): number {
+  const config = readContextConfig(configText)
+  const metadata = readContextConfig(metadataText)
+  // MNN overlays model metadata on the main config and merges nested objects.
+  const baseText = metadata?.text_config === undefined ||
+    (metadata.text_config !== null && typeof metadata.text_config === 'object') ? config?.text_config : undefined
+  const nested = metadata?.text_config
+  const position = nested?.max_position_embeddings !== undefined ? nested.max_position_embeddings :
+    baseText?.max_position_embeddings
+  const length = nested?.context_length !== undefined ? nested.context_length : baseText?.context_length
+  const rootPosition = metadata?.max_position_embeddings !== undefined ? metadata.max_position_embeddings :
+    config?.max_position_embeddings
+  const rootLength = metadata?.context_length !== undefined ? metadata.context_length : config?.context_length
+  const tokens = position ?? length ?? rootPosition ?? rootLength
+  return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 2147483647 ? tokens : 0
+}
+
+export function chatContextWindowTokens(declared: number): number {
+  return Math.min(declared || MAX_CHAT_CONTEXT_TOKENS, MAX_CHAT_CONTEXT_TOKENS)
 }
 
 export async function prepareChatContext(selection: ChatContextSelection, messages: ChatMessage[],
   outputTokens: number, imageInput: boolean,
-  measure: (turns: ChatTurn[]) => Promise<PreparedChatInput>): Promise<PreparedChatContext> {
-  const omit = (ids: number[], reason: string): void => {
-    ids.forEach((id: number) => {
-      const message = messages.find((item: ChatMessage) => item.id === id)
-      if (message !== undefined) selection.omitted.push({ messageId: id, role: message.role,
-        content: message.content, reason })
-    })
+  measure: (turns: ChatTurn[]) => Promise<PreparedChatInput>, phone: boolean = false,
+  measureText?: (turns: ChatTurn[]) => Promise<PreparedChatInput>,
+  isCancelled?: () => boolean): Promise<PreparedChatContext> {
+  const systemCount = selection.turns[0].role === 'system' ? 1 : 0
+  const pairCount = selection.historyMessageIds.length / 2
+  const original = selection.turns
+  const imageTurn = imageInput ? original.findIndex((turn: ChatTurn) => (turn.imageUri ?? '').length > 0) : -1
+  const imagePair = imageTurn >= systemCount && imageTurn < original.length - 1 ?
+    Math.floor((imageTurn - systemCount) / 2) : -1
+  const candidates = (count: number): ChatTurn[] => {
+    const start = pairCount - count
+    const turns = original.slice(0, systemCount)
+    if (imagePair >= 0 && imagePair < start) {
+      turns.push(original[systemCount + 2 * imagePair], original[systemCount + 2 * imagePair + 1])
+    }
+    return turns.concat(original.slice(systemCount + 2 * start))
   }
+  // Start with a bounded suffix so very long conversations are never tokenized in full just to discard them.
+  let count = Math.min(8, pairCount)
+  let low = -1
+  let high = pairCount + 1
+  const textProbe = imageInput && pairCount > 0 ? measureText : undefined
+  let visualTokens = 0
   while (true) {
-    const input = await measure(selection.turns)
-    const contextTokens = declaredContextTokens(input.modelConfig)
-    if (contextTokens === 0 || input.inputTokens < 0 || input.inputTokens + outputTokens <= contextTokens) {
-      return { selection, input, contextTokens, exceedsContext: false }
+    if (isCancelled?.()) throw new Error('已取消准备')
+    const turns = candidates(count)
+    let input = await (textProbe ?? measure)(turns)
+    const declared = declaredContextTokens(input.modelConfig)
+    const contextTokens = chatContextWindowTokens(declared)
+    const historyInputBudget = declared ? (phone ? 2048 : 4096) : UNKNOWN_MODEL_HISTORY_INPUT_TOKENS
+    if (!Number.isSafeInteger(input.inputTokens) || input.inputTokens < 0) {
+      throw new Error('未能计算本次输入的 Token 数，请重试')
     }
-    if (selection.historyMessageIds.length < 2) {
-      return { selection, input, contextTokens, exceedsContext: true }
+    const hasOptionalHistory = count > 0 && !(count === 1 && imagePair === pairCount - 1)
+    const limit = Math.min(contextTokens - outputTokens, hasOptionalHistory ? historyInputBudget : contextTokens)
+    let fits = input.inputTokens + visualTokens <= limit
+    if (fits) low = count
+    else high = count
+    if ((fits && count === pairCount) || high - low <= 1) {
+      if (!fits && low >= 0) {
+        count = low
+        continue
+      }
+      if (textProbe !== undefined) {
+        // Text probes avoid re-running the vision encoder for every candidate. Only the exact
+        // multimodal result can be submitted, and it must be the last native preparation.
+        if (isCancelled?.()) throw new Error('已取消准备')
+        const textTokens = input.inputTokens
+        input = await measure(turns)
+        if (!Number.isSafeInteger(input.inputTokens) || input.inputTokens < 0) {
+          throw new Error('未能计算本次图片输入的 Token 数，请重试')
+        }
+        fits = input.inputTokens <= limit
+        if (!fits && count > 0) {
+          visualTokens = Math.max(0, input.inputTokens - textTokens)
+          low = -1
+          high = count
+          count = Math.floor((count - 1) / 2)
+          continue
+        }
+      }
+      const kept: number[] = []
+      const removed = new Set<number>()
+      selection.historyMessageIds.forEach((id: number, index: number) => {
+        const pair = Math.floor(index / 2)
+        if (pair >= pairCount - count || pair === imagePair) kept.push(id)
+        else removed.add(id)
+      })
+      messages.forEach((message: ChatMessage) => {
+        if (removed.has(message.id)) selection.omitted.push({ messageId: message.id, role: message.role,
+          content: message.content, reason: '为本次问题和输出预留空间' })
+      })
+      selection.turns = turns
+      selection.historyMessageIds = kept
+      return { selection, input, contextTokens, exceedsContext: !fits }
     }
-    const removed = selection.historyMessageIds.splice(0, 2)
-    selection.turns.splice(selection.turns[0].role === 'system' ? 1 : 0, 2)
-    omit(removed, '为本次问题和输出预留空间')
+    count = high > pairCount ? Math.min(pairCount, Math.max(1, count * 2)) : Math.floor((Math.max(low, -1) + high) / 2)
   }
 }

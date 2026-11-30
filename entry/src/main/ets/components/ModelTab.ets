@@ -319,7 +319,7 @@ export struct ModelTab {
         }
         .width('100%')
 
-        Text(profile.description)
+        Text(profile.description.trimEnd().replace(/。$/, ''))
           .fontSize(12)
           .lineHeight(18)
           .fontColor(this.viewModel.selectedModelId === profile.id ? $r('app.color.text_note') : $r('app.color.text_caption'))
@@ -401,14 +401,6 @@ export struct ModelTab {
     })
   }
 
-  private contextDescription(): string {
-    const limit = this.viewModel.currentContextMessageLimit()
-    if (limit <= 0) {
-      return '当前模型默认使用单轮对话，不会把上一轮问答继续带入推理。'
-    }
-    return `当前模型每轮会带上最近 ${limit} 条可记忆消息。`
-  }
-
   @Builder
   private ModelListCard() {
     Column({ space: 10 }) {
@@ -434,12 +426,12 @@ export struct ModelTab {
         })
         .width('100%')
         Text(this.viewModel.modelPageCategory === 'decision' ?
-          '加载后可点“进入决策”试用；在“API 服务”页开启服务后，可按调用说明从其他应用发起决策请求。' :
+          '加载后可点“进入决策”试用。在“API 服务”页开启服务后，可按调用说明从其他应用发起决策请求' :
           this.viewModel.modelPageCategory === 'embedding' ?
-            '将文本转换为向量。在“API 服务”页开启服务后，可按调用说明从其他应用提交文本。' :
+            '将文本转换为向量。在“API 服务”页开启服务后，可按调用说明从其他应用提交文本' :
           this.viewModel.modelPageCategory === 'rerank' ?
-            '加载模型后，在“API 服务”页开启服务，并按调用说明提交查询和待排序文本。' :
-            '各类模型独立加载，切换分类不影响已加载模型。')
+            '加载模型后，在“API 服务”页开启服务，并按调用说明提交查询和待排序文本' :
+            '各类模型独立加载，切换分类不影响已加载模型')
           .fontSize(11).lineHeight(17).fontColor($r('app.color.text_muted')).width('100%')
       }.width('100%')
       if (this.viewModel.modelPageCategory === 'decision') {
@@ -590,7 +582,7 @@ export struct ModelTab {
         })
       })
       if (!(this.decisionRuntimeOverride ?? this.usesWideLayout)) {
-        Text(`设置模型判断时使用的线程数。${this.viewModel.decisionRuntimeChanged() ? '重新加载后生效。' : ''}`)
+        Text(`设置模型判断时使用的线程数${this.viewModel.decisionRuntimeChanged() ? '，重新加载后生效' : ''}`)
           .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
       } else {
         Column({ space: 10 }) {
@@ -627,7 +619,7 @@ export struct ModelTab {
         .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
       Text('是非判断：回答一个是或否的问题')
         .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
-      Text('先加载决策模型，再进入决策界面填写输入和任务说明，或通过 API 调用。使用完毕可释放模型。')
+      Text('先加载决策模型，再进入决策界面填写输入和任务说明，或通过 API 调用。使用完毕可释放模型')
         .fontSize(11).lineHeight(17).fontColor($r('app.color.text_muted')).width('100%')
     }
     .width('100%').alignItems(HorizontalAlign.Start).padding(12)
@@ -923,7 +915,7 @@ export struct ModelTab {
         })
       })
       if (!(this.chatRuntimeOverride ?? this.usesWideLayout)) {
-        Text(`指定模型配置文件和推理线程数。${this.viewModel.loaded && this.viewModel.runtimeConfigDirty ? '重新加载后生效。' : ''}`)
+        Text(`指定模型配置文件和推理线程数${this.viewModel.loaded && this.viewModel.runtimeConfigDirty ? '，重新加载后生效' : ''}`)
           .fontSize(11).fontColor($r('app.color.text_model_hint')).width('100%')
       } else {
         Column({ space: 10 }) {
@@ -1129,7 +1121,7 @@ export struct ModelTab {
         .fontColor(this.viewModel.modelImportMessage.indexOf('失败') >= 0 ? $r('app.color.button_danger_text') : $r('app.color.text_muted'))
         .constraintSize({ minHeight: 36 })
         .width('100%')
-      Text('导入会复制文件到 App，不修改原文件。电脑推送的目录仍可扫描注册。')
+      Text('导入会复制文件到 App，不修改原文件。电脑推送的目录仍可扫描注册')
         .fontSize(11)
         .lineHeight(16)
         .fontColor($r('app.color.text_model_hint'))
@@ -1144,12 +1136,28 @@ export struct ModelTab {
   @Builder
   private ContextCard() {
     Column({ space: 6 }) {
-      this.SectionTitle('上下文', '', 4)
-      Text(this.contextDescription())
-        .width('100%')
-        .fontSize(13)
-        .lineHeight(20)
-        .fontColor($r('app.color.text_muted'))
+      Row({ space: 12 }) {
+        Text('上下文窗口')
+          .fontSize(16)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+          .layoutWeight(1)
+        if (this.viewModel.contextWindowTokens > 0) {
+          Text() {
+            Span(this.viewModel.contextWindowTokens.toLocaleString('en-US'))
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_title'))
+            Span(' Token')
+              .fontSize(12)
+              .fontColor($r('app.color.text_muted'))
+          }.id('model-context-window-value')
+        } else {
+          Text('待检测').fontSize(12).fontColor($r('app.color.text_muted'))
+        }
+      }.width('100%')
+      Text('输入与预留输出均计入窗口长度')
+        .fontSize(11).lineHeight(17).fontColor($r('app.color.text_model_hint')).width('100%')
     }
     .width('100%')
     .padding(12)
@@ -1279,10 +1287,10 @@ export struct ModelTab {
         Column({ space: 12 }) {
           if (this.viewModel.loadedModelEntries().length > 0) { this.LoadedModelsCard() }
           if (this.viewModel.modelPageCategory === 'chat') {
+            this.ContextCard()
             this.GenerationSettingsCard()
             this.RuntimeSettingsCard()
             this.ImportedModelConfigCard()
-            this.ContextCard()
             this.ModelManagementCard()
           } else if (this.viewModel.modelPageCategory === 'embedding') {
             Column() {

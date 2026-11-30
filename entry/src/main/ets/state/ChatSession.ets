@@ -1,4 +1,4 @@
-import { ChatAnswerVersion, ChatContextOmission, ChatContextSelection, ChatMessage, ChatTurn, CONTEXT_MESSAGE_LIMIT, GenerationStopReason, PerfMetrics } from '../models/ChatTypes'
+import { ChatAnswerVersion, ChatContextOmission, ChatContextSelection, ChatMessage, ChatTurn, GenerationStopReason, PerfMetrics } from '../models/ChatTypes'
 import { nowTime } from '../utils/formatters'
 import { sanitizeAssistantText, sanitizeStreamingAssistantText } from '../utils/generationText'
 import { answerTextForContext, isLikelyIncompleteAssistantText, parseAssistantText } from '../utils/thinking'
@@ -272,7 +272,7 @@ export class ChatSession {
     })
   }
 
-  composeChatTurns(systemPrompt: string, text: string, contextMessageLimit: number = CONTEXT_MESSAGE_LIMIT): ChatTurn[] {
+  composeChatTurns(systemPrompt: string, text: string, contextMessageLimit?: number): ChatTurn[] {
     return this.composeContext(systemPrompt, text, contextMessageLimit).turns
   }
 
@@ -284,7 +284,7 @@ export class ChatSession {
     return sanitizeStreamingAssistantText(text, stripLeadingSeparator)
   }
 
-  composeContext(systemPrompt: string, text: string, contextMessageLimit: number = CONTEXT_MESSAGE_LIMIT,
+  composeContext(systemPrompt: string, text: string, contextMessageLimit?: number,
     beforeQuestionId: number = 0): ChatContextSelection {
     const pairs: ChatContextPair[] = []
     const omitted: ChatContextOmission[] = []
@@ -327,7 +327,7 @@ export class ChatSession {
     }
     if (pendingUser !== undefined) omitted.push({ messageId: pendingUser.id, role: pendingUser.role,
       content: pendingUser.content, reason: '没有对应的回答' })
-    const pairLimit = Math.floor(Math.max(0, Math.round(contextMessageLimit)) / 2)
+    const pairLimit = contextMessageLimit === undefined ? pairs.length : Math.floor(Math.max(0, Math.round(contextMessageLimit)) / 2)
     const start = Math.max(0, pairs.length - pairLimit)
     const turns: ChatTurn[] = []
     const historyMessageIds: number[] = []

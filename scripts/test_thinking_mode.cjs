@@ -14,6 +14,7 @@ function moduleFrom(file, require) {
   return module.exports;
 }
 const { modelThinkingSupport } = moduleFrom('utils/modelThinking.ets', () => {});
+const contextWindow = moduleFrom('utils/chatContext.ets', () => ({}));
 const template = "{% if enable_thinking is defined and enable_thinking is false %}{{ '<think>\\n\\n</think>' }}{% endif %}";
 const llm = JSON.stringify({ jinja: { chat_template: template } });
 assert.equal(modelThinkingSupport('{}',llm).supported, true);
@@ -64,12 +65,12 @@ console.log('PASS thinking controls follow actual template branches and model de
 const source = fs.readFileSync(path.join(root,'state/ChatViewModel.ets'),'utf8');
 const ast = ts.createSourceFile('view.ts',source,ts.ScriptTarget.Latest,true);
 const declaration = ast.statements.find(node => ts.isClassDeclaration(node) && node.name.text==='ChatViewModel');
-const names=['settingFeedback','loadThinkingSettings','refreshThinkingMode','setThinkingEnabled','resetThinkingMode','saveThinkingSettings','currentGenerationSettings'];
+const names=['settingFeedback','loadThinkingSettings','refreshThinkingMode','setThinkingEnabled','resetThinkingMode','saveThinkingSettings','currentGenerationSettings','contextWindowTokens'];
 const members=declaration.members.filter(node=>node.name && (names.includes(node.name.getText(ast)) || node.name.getText(ast).startsWith('thinking')));
 let read = async name => name.endsWith('llm_config.json') ? llm : '{}';
 const store = new Map();
 const Subject = vm.runInNewContext(compile(`class Subject { ${members.map(node=>node.getText(ast)).join('\n')} }`)+'\nSubject', {
-  fs:{readText:name=>read(name)},modelThinkingSupport,
+  fs:{readText:name=>read(name)},modelThinkingSupport,...contextWindow,
   preferences:{getPreferences:async()=>({get:async(key,fallback)=>store.get(key)??fallback,put:async(key,value)=>store.set(key,value),flush:async()=>{}})}
 });
 Object.assign(Subject.prototype, {
@@ -93,9 +94,19 @@ const flush=async()=>{for(let i=0;i<20;i++) await Promise.resolve();};
   console.log('PASS per-model persistence, restart, restore defaults, busy guard and request settings');
   const waits=new Map();read=name=>new Promise(resolve=>waits.set(name,resolve));
   view.modelPath='/slow/config.json';view.refreshThinkingMode();view.modelPath='/new/config.json';view.refreshThinkingMode();
-  waits.get('/new/config.json')('{}');waits.get('/new/llm_config.json')(llm);await flush();assert.equal(view.thinkingSupported,true);
-  waits.get('/slow/config.json')('{}');waits.get('/slow/llm_config.json')('{}');await flush();assert.equal(view.thinkingSupported,true,'stale reads cannot hide the current switch');
+  assert.equal(view.contextWindowTokens, 0);
+  waits.get('/new/config.json')('{"llm_config":"metadata.json","text_config":{"context_length":6144}}');
+  await flush();
+  waits.get('/new/metadata.json')(JSON.stringify({ ...JSON.parse(llm), text_config: { max_position_embeddings: 4096 } }));
+  await flush();
+  assert.equal(view.thinkingSupported,true);
+  assert.equal(view.contextWindowTokens,4096);
+  waits.get('/slow/config.json')('{"max_position_embeddings":2048}');await flush();
+  waits.get('/slow/llm_config.json')('{}');await flush();
+  assert.equal(view.thinkingSupported,true,'stale reads cannot hide the current switch');
+  assert.equal(view.contextWindowTokens,4096,'stale reads cannot replace the selected model context window');
   read=async()=>{throw Error('missing config');};view.refreshThinkingMode();await flush();assert.equal(view.thinkingSupported,false);assert.equal(view.currentGenerationSettings().thinkingEnabled,undefined);
+  assert.equal(view.contextWindowTokens,0);
   console.log('PASS model/path changes reject stale reads and missing templates hide the control');
   const received=[];
   const native={generateChatStream:async(_turns,_limit,settings,_chunk,title)=>{received.push({settings,title});return {};},generateImageChatStream:async(_turns,_pixels,_w,_h,_limit,settings)=>{received.push({settings});return {};}};

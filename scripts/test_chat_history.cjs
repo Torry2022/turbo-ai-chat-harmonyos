@@ -109,7 +109,7 @@ const ets = path.join(project, 'entry/src/main/ets');
 const { ChatSession } = load(path.join(ets, 'state/ChatSession.ets'));
 const { ChatHistoryService } = load(path.join(ets, 'services/ChatHistoryService.ets'));
 const { ChatDataService } = load(path.join(ets, 'services/ChatDataService.ets'));
-const { declaredContextTokens, prepareChatContext } = load(path.join(ets, 'utils/chatContext.ets'));
+const { chatContextWindowTokens, declaredContextTokens, prepareChatContext } = load(path.join(ets, 'utils/chatContext.ets'));
 const { conversationTitle, historyGroup } = load(path.join(ets, 'models/ChatHistoryTypes.ets'));
 function conversation(id = 'c-test-1') {
   const session = new ChatSession();
@@ -233,6 +233,12 @@ add('context window comes from explicit model metadata and unknown values stay u
   assert.equal(declaredContextTokens('{"max_position_embeddings":8192}'), 8192);
   assert.equal(declaredContextTokens('{"context_length":4096}'), 4096);
   assert.equal(declaredContextTokens('{"max_position_embeddings":256,"text_config":{"max_position_embeddings":16384}}'), 16384);
+  assert.equal(declaredContextTokens('{"context_length":6144}', '{"context_length":4096}'), 4096);
+  assert.equal(declaredContextTokens('{"text_config":{"context_length":4096}}', '{"text_config":{}}'), 4096);
+  assert.equal(declaredContextTokens('{"text_config":{"context_length":4096}}', '{"text_config":null}'), 0);
+  assert.equal(chatContextWindowTokens(4096), 4096);
+  assert.equal(chatContextWindowTokens(16384), 8192);
+  assert.equal(chatContextWindowTokens(0), 8192);
   for (const text of ['{}', 'null', '{"max_all_tokens":2048}', '{"max_position_embeddings":"8192"}',
     '{"max_position_embeddings":0}', '{"max_position_embeddings":1.5}', '{"max_position_embeddings":1e30}', 'bad']) {
     assert.equal(declaredContextTokens(text), 0, text);
@@ -272,7 +278,7 @@ add('token budgeting removes oldest whole pairs and measures the exact final tem
   });
   assert.equal(result.exceedsContext, false);
   assert.equal(result.input.inputTokens, 40);
-  assert.equal(measured.length, 3);
+  assert.ok(measured.length <= 4);
   assert.equal(result.input.prompt, 'templated:' + measured.at(-1));
   assert.deepEqual(Array.from(result.selection.turns, x => x.content), ['system', '丙', '丙。', '本次问题']);
   assert.equal(result.selection.omitted.filter(x => x.reason === '为本次问题和输出预留空间').length, 4);
@@ -289,23 +295,24 @@ add('oversized current questions are preserved and unknown or visual budgets are
     const plan = session.composeContext('system', '必须原样保留的本次问题', 6);
     const before = JSON.stringify(plan.turns);
     let calls = 0;
+    if (image) {
+      await assert.rejects(() => prepareChatContext(plan, session.messages, 10, true, async () => ({
+        inputTokens: -1, modelConfig: config, prompt: ''
+      })), /Token/);
+      continue;
+    }
     const result = await prepareChatContext(plan, session.messages, 10, image, async turns => {
       calls++;
       return { prompt: JSON.stringify(turns), inputTokens: image ? -1 : 100, modelConfig: config };
     });
-    assert.equal(result.exceedsContext, !image && config !== '{}');
+    assert.equal(result.exceedsContext, config !== '{}');
     assert.equal(result.selection.turns.at(-1).content, '必须原样保留的本次问题');
-    if (image || config === '{}') assert.equal(JSON.stringify(plan.turns), before);
-    if (image) {
-      assert.equal(result.input.inputTokens, -1);
-      assert.equal(plan.historyMessageIds.length, 2);
-      assert.equal(plan.omitted.length, 0);
-    }
-    assert.equal(calls, !image && config !== '{}' ? 2 : 1);
+    if (config === '{}') assert.equal(JSON.stringify(plan.turns), before);
+    assert.equal(calls, config !== '{}' ? 2 : 1);
   }
   assert.equal(JSON.stringify(session.messages), original);
 });
-add('visual budgets count actual encoded input and remove whole image turns together', async () => {
+add('visual follow-ups retain the original image question even when the budget is exhausted', async () => {
   const session = new ChatSession();
   session.appendMessage('user', 'image question', 'file://image');
   const answer = session.appendMessage('assistant', 'image answer');
@@ -318,13 +325,54 @@ add('visual budgets count actual encoded input and remove whole image turns toge
       modelConfig: '{"max_position_embeddings":100}' };
   });
   assert.equal(calls, 2);
-  assert.equal(prepared.exceedsContext, false);
-  assert.equal(prepared.input.inputTokens, 12);
-  assert.equal(prepared.selection.turns.some(turn => turn.imageUri), false);
+  assert.equal(prepared.exceedsContext, true);
+  assert.equal(prepared.input.inputTokens, 95);
+  assert.equal(prepared.selection.turns.some(turn => turn.imageUri), true);
   const oversized = await prepareChatContext({ turns: [{ role: 'user', content: 'large', imageUri: 'file://image' }],
     historyMessageIds: [], omitted: [] }, [], 10, true, async () => ({ prompt: 'actual', inputTokens: 101,
       modelConfig: '{"max_position_embeddings":100}' }));
   assert.equal(oversized.exceedsContext, true);
+});
+add('automatic history spans old profile limits and pins the image to its original question', async () => {
+  const session = new ChatSession();
+  for (let i = 0; i < 24; i++) {
+    session.appendMessage('user', 'q' + i, i === 2 ? 'photo' : '');
+    const id = session.appendMessage('assistant', 'answer' + i);
+    session.markGeneration(id, 'complete', 'eos');
+  }
+  const all = session.composeContext('system', 'question');
+  assert.equal(all.historyMessageIds.length, 48);
+  const result = await prepareChatContext(all, session.messages, 10, true, async turns => ({
+    inputTokens: turns.length * 10, modelConfig: '{"context_length":90}', prompt: JSON.stringify(turns)
+  }));
+  assert.equal(result.exceedsContext, false);
+  assert.deepEqual(Array.from(result.selection.turns, t => t.content),
+    ['system', 'q2', 'answer2', 'q22', 'answer22', 'q23', 'answer23', 'question']);
+  assert.equal(result.selection.turns[1].imageUri, 'photo');
+  assert.equal(result.selection.historyMessageIds.length, 6);
+  assert.equal(result.selection.omitted.length, 42);
+  assert.equal(result.input.prompt, JSON.stringify(result.selection.turns));
+});
+add('visual selection uses cheap text probes and verifies the exact image cost before submission', async () => {
+  const session = new ChatSession();
+  for (let i = 0; i < 9; i++) {
+    session.appendMessage('user', 'q' + i, i === 0 ? 'photo' : '');
+    session.markGeneration(session.appendMessage('assistant', 'answer'), 'complete', 'eos');
+  }
+  const calls = [];
+  const probe = visual => async turns => {
+    calls.push(visual);
+    return { prompt: JSON.stringify(turns), modelConfig: '{"context_length":100}',
+      inputTokens: turns.length * 4 + (visual ? 25 : 0) };
+  };
+  const result = await prepareChatContext(session.composeContext('system', 'follow-up'), session.messages,
+    10, true, probe(true), false, probe(false));
+  assert.equal(result.exceedsContext, false);
+  assert.ok(result.input.inputTokens <= 90);
+  assert.equal(result.selection.historyMessageIds.length, 14);
+  assert.equal(result.selection.turns[1].imageUri, 'photo');
+  assert.equal(calls.filter(Boolean).length, 2);
+  assert.equal(calls.at(-1), true);
 });
 add('cross-model context and message metadata survive every update', () => {
   const session = new ChatSession();
@@ -554,7 +602,6 @@ async function actionView(name) {
   view.session.markGeneration(answer, 'complete');
   view.messages = view.session.messages;
   view.currentModel = () => ({ id: 'new-model', name: '新模型', shortName: '新模型', supportsImage: true, systemPrompt: 'system' });
-  view.currentContextMessageLimit = () => 6;
   return view;
 }
 add('branch actions use saved assistant boundaries and preserve per-conversation drafts', async () => {

@@ -150,7 +150,7 @@ export struct SortableModelList {
         }
         .width('100%')
 
-        Text(profile.description)
+        Text(profile.description.trimEnd().replace(/。$/, ''))
           .fontSize(12)
           .lineHeight(18)
           .fontColor(this.selectedId === profile.id ? $r('app.color.text_note') : $r('app.color.text_caption'))

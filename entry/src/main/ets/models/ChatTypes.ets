@@ -148,5 +148,4 @@ export interface GenerationSettings {
   penaltyWindow: number
 }
 
-export const CONTEXT_MESSAGE_LIMIT: number = 6
 export const VISION_MAX_PIXELS: number = 640000
