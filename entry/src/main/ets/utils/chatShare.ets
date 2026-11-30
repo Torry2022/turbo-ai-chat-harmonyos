@@ -5,11 +5,12 @@ import { CodeRun, highlightCode, sliceCodeRuns } from './codeHighlight'
 import { MarkdownTableSection, splitTableColumns, tableColumnWidths } from './markdownTable'
 
 export const CHAT_SHARE_CARD_WIDTH = 420
-export const CHAT_SHARE_OUTER_INSET = 12
-export const CHAT_SHARE_CONTENT_INSET = 23
+export const CHAT_SHARE_OUTER_INSET = 24
+export const CHAT_SHARE_PANEL_WIDTH = CHAT_SHARE_CARD_WIDTH - 2 * CHAT_SHARE_OUTER_INSET
+export const CHAT_SHARE_CONTENT_WIDTH = CHAT_SHARE_PANEL_WIDTH - 2 * 20
+export const CHAT_SHARE_MAX_PIXELS = 16_000_000
 export const CHAT_SHARE_TABLE_FONT_SIZE = 12
 export const CHAT_SHARE_TABLE_CELL_PADDING = 5
-const CHAT_SHARE_CONTENT_WIDTH = CHAT_SHARE_CARD_WIDTH - 2 * (CHAT_SHARE_OUTER_INSET + CHAT_SHARE_CONTENT_INSET)
 
 export interface ChatShareTurn {
   id: number

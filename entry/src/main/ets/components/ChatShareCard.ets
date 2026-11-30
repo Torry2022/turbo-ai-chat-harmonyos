@@ -4,8 +4,8 @@ import { CodeBlockText } from './CodeBlockText'
 import { codeLanguageLabel } from '../utils/codeHighlight'
 import fileUri from '@ohos.file.fileuri'
 import { StreamingText } from './StreamingText'
-import { CHAT_SHARE_CARD_WIDTH, CHAT_SHARE_CONTENT_INSET, CHAT_SHARE_OUTER_INSET, CHAT_SHARE_TABLE_CELL_PADDING,
-  CHAT_SHARE_TABLE_FONT_SIZE, ChatSharePiece, ChatShareTurn, chatShareStatus } from '../utils/chatShare'
+import { CHAT_SHARE_CONTENT_WIDTH, CHAT_SHARE_PANEL_WIDTH,
+  CHAT_SHARE_TABLE_CELL_PADDING, CHAT_SHARE_TABLE_FONT_SIZE, ChatSharePiece, ChatShareTurn, chatShareStatus } from '../utils/chatShare'
 import { MarkdownBlock } from '../utils/markdown'
 import { MarkdownTableSection } from '../utils/markdownTable'
 import { formatPerfMetrics } from '../utils/generationText'
@@ -218,16 +218,13 @@ export struct ChatShareCard {
     Column() {
       Column({ space: 8 }) {
         this.Section()
-      }.width('100%').alignItems(HorizontalAlign.Start)
-        .padding({ left: CHAT_SHARE_CONTENT_INSET, right: CHAT_SHARE_CONTENT_INSET, top: this.piece.kind === 'top' ? (this.title ? 18 : 4) :
-            this.piece.kind === 'question' ? (this.piece.index === 0 ? 14 : 30) : 8,
-          bottom: this.piece.kind === 'footer' ? 21 : this.piece.kind === 'question' ? 8 : 3 })
-        .backgroundColor(this.dark ? '#0D1A28' : '#FDFDFD')
-        .borderRadius({ topLeft: this.piece.kind === 'top' ? 14 : 0, topRight: this.piece.kind === 'top' ? 14 : 0,
-          bottomLeft: this.piece.kind === 'footer' ? 14 : 0, bottomRight: this.piece.kind === 'footer' ? 14 : 0 })
-    }.width(CHAT_SHARE_CARD_WIDTH)
-      .padding({ left: CHAT_SHARE_OUTER_INSET, right: CHAT_SHARE_OUTER_INSET,
-        top: this.piece.kind === 'top' ? 12 : 0, bottom: this.piece.kind === 'footer' ? 12 : 0 })
-      .backgroundColor(this.dark ? '#06121F' : '#E9EEF2')
+      }.width(CHAT_SHARE_CONTENT_WIDTH).alignItems(HorizontalAlign.Start)
+    }.width(CHAT_SHARE_PANEL_WIDTH).alignItems(HorizontalAlign.Center)
+      .padding({
+        top: this.piece.kind === 'top' ? (this.title ? 22 : 12) :
+          this.piece.kind === 'question' ? (this.piece.index === 0 ? 14 : 30) : 8,
+        bottom: this.piece.kind === 'footer' ? 24 : this.piece.kind === 'question' ? 8 : 3
+      })
+      .backgroundColor(this.dark ? '#142232' : '#FDFDFD')
   }
 }

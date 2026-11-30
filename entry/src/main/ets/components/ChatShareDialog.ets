@@ -7,7 +7,8 @@ import { ChatImagePreview } from './ChatImagePreview'
 import { ChatShareBadge, ChatShareCard } from './ChatShareCard'
 import { ActionButtonStyle } from './ButtonStyles'
 import { largeDialogHeight } from './DialogMotion'
-import { CHAT_SHARE_TABLE_FONT_SIZE, ChatSharePiece, ChatShareTurn, planChatShare, chatShareStatus } from '../utils/chatShare'
+import { CHAT_SHARE_MAX_PIXELS, CHAT_SHARE_TABLE_FONT_SIZE, ChatSharePiece, ChatShareTurn, planChatShare,
+  chatShareStatus } from '../utils/chatShare'
 import { joinChatSharePixels, saveChatShareImage, shareChatShareImage, writeChatShareImage } from '../services/ChatShareImage'
 
 const SHARE_TITLE_LIMIT = 80
@@ -136,10 +137,10 @@ export struct ChatShareDialog {
         const size = (await pixels.getImageInfo()).size
         pixelsTotal += size.width * size.height
         if (size.height >= Math.floor(maxPieceHeight * 0.8) ||
-          pixelsTotal > 16_000_000) throw new Error('Share image exceeds supported dimensions')
+          pixelsTotal > CHAT_SHARE_MAX_PIXELS) throw new Error('Share image exceeds supported dimensions')
       }
       if (revision !== this.revision) return
-      joined = await joinChatSharePixels(snapshots)
+      joined = await joinChatSharePixels(snapshots, dark)
       const info = await joined.getImageInfo()
       if (revision !== this.revision) return
       const path = await writeChatShareImage(this.getUIContext().getHostContext() as common.UIAbilityContext, joined)
@@ -330,7 +331,7 @@ export struct ChatShareDialog {
           } else if (this.path) {
             Image(fileUri.getUriFromPath(this.path))
               .width(this.previewWidth).height(this.previewWidth / this.ratio)
-              .objectFit(ImageFit.Contain).borderRadius(9).clip(true).accessibilityText('分享图，点击全屏预览')
+              .objectFit(ImageFit.Contain).accessibilityText('分享图，点击全屏预览')
               .onClick(() => {
                 if (this.options) this.closeOptions()
                 else if (!this.pending) this.full = true
@@ -338,11 +339,10 @@ export struct ChatShareDialog {
           } else {
             LoadingProgress().width(32).height(32).color($r('app.color.control_accent'))
           }
-        }.width('100%').padding(10)
+        }.width('100%')
       }.width('100%').height('100%').align(Alignment.Top)
-        .backgroundColor($r('app.color.page')).borderRadius(8)
         .onAreaChange((_old: Area, area: Area) => {
-          this.previewWidth = Math.max(1, Math.min(520, Number(area.width) - 20))
+          this.previewWidth = Math.max(1, Math.min(520, Number(area.width)))
           this.previewHeight = Number(area.height)
           this.previewBottom = Number(area.globalPosition.y) + this.previewHeight
         })
@@ -352,7 +352,7 @@ export struct ChatShareDialog {
           .transition(TransitionEffect.OPACITY.animation({ duration: 170, curve: Curve.EaseOut }))
         this.OptionsPanel()
       }
-    }.layoutWeight(1).width('100%').borderRadius(8).clip(true)
+    }.layoutWeight(1).width('100%').clip(true)
     Row() {
       Button({ type: ButtonType.Normal }) {
         this.DisclosureLabel(this.selected.length + ' 轮问答', false)
