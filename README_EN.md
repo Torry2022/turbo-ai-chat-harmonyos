@@ -54,6 +54,12 @@ The project can serve as a development and integration reference for local AI ap
 
 ## Recent Highlights
 
+### v2.4.0 — Multi-turn context and conversations with multiple images
+
+- **Keep more context in long conversations.** The app budgets context by token count, reserves room for the reply, and keeps recent complete exchanges. See the active context window on the Models page and inspect what was used for the last reply.
+- **Send multiple images in one turn.** Compatible vision models receive images in selection order. Reopen a conversation to ask about a specific image. Both Chat Completions and Responses accept multiple images.
+- **Copy a readable run record.** Copy plain text with units from an answer's run details, or export a JSON file.
+
 ### v2.3.0 — Chat image sharing, trial history and Turbo CLI
 
 - **Control multiple devices from one computer.** Use the Turbo CLI over HDC to import chat models, load models, manage the API and run inference concurrently on multiple devices. Connect over USB or network debugging. USB works with offline devices.
@@ -303,7 +309,7 @@ Turbo AI Chat is a local AI application for HarmonyOS NEXT that runs a range of 
 ### Runtime observability
 
 - The Monitor page brings together model status, CPU, application and system memory, device temperature and storage use. The Chat page also keeps the active model and key runtime state visible.
-- Every answer version exposes time to first token, prefill and decode time, generation rate, token counts, thread configuration and generation settings, with an option to export the run details.
+- View time to first token, prefill and decode time, generation rate, token counts, threads, and generation settings for each answer version. Copy the run record as plain text or export it as JSON.
 - Loaded chat models can be tried directly from the Models page. Results are retained by time, can be filtered by model and can be compared in pairs on the same device.
 
 ### Multi-device deployment
@@ -386,7 +392,7 @@ The server keeps at most 16 connections. Each request must be received within 15
 
 On PCs and 2-in-1 devices, an active API service or model task requests a system background computation task and releases it when finished. The system displays a corresponding notification. In the background, the app also attempts to reduce power-saving restrictions on computation, restoring the default policy when the task ends or the app returns to the foreground. System scheduling can still make background inference substantially slower than foreground inference. Background computation on regular phones and tablets requires additional system authorization, so inference and API use currently require keeping the app in the foreground. Model downloads use an independent background data-transfer task, released when paused or finished. Switching away saves a conversation checkpoint and returning preserves the current state.
 
-Compatible vision models accept multiple images in one turn and preserve their selection order. Reopen the conversation to ask about a specific image. The app counts tokens using the model’s chat template, reserves room for the reply, and keeps recent complete exchanges and those containing the original images within the model and device budgets.
+Compatible vision models accept multiple images in one turn and preserve their selection order. Reopen the conversation to ask about a specific image. The app counts tokens using the model’s chat template, reserves room for the reply, and keeps recent complete exchanges within the model and device budgets. When accumulated images reach the per-request limit, earlier image exchanges are left out of the current context and stay in the conversation history.
 
 The chat API accepts text and image input, serves the currently loaded chat model, and processes one generation request at a time. For models that emit `<think>`, `/v1/chat/completions` returns reasoning in `reasoning_content`, while `/v1/responses` returns a separate reasoning output item; the final answer remains in the regular text field. Non-streaming Chat Completions reports runtime-measured input and output token counts in `usage`. Streaming requests can set `stream_options.include_usage: true` to receive a final usage chunk. When counts are unavailable or output tokens are estimated, non-streaming Chat Completions omits `usage` and the streaming usage chunk reports null. Responses returns `usage: null` when its count breakdown is incomplete, including responses with reasoning output. The server runs with the app and stops when the app exits. The device and client must be reachable on the same LAN.
 
