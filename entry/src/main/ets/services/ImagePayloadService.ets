@@ -4,7 +4,7 @@ import photoAccessHelper from '@ohos.file.photoAccessHelper'
 import fs from '@ohos.file.fs'
 import image from '@ohos.multimedia.image'
 import { API_IMAGE_MAX_BYTES } from './ApiImageDownload'
-import { ImagePayload, VISION_MAX_PIXELS } from '../models/ChatTypes'
+import { ImagePayload, VISION_MAX_PIXELS, VISION_MAX_REQUEST_PIXELS } from '../models/ChatTypes'
 
 export class ImagePayloadService {
   async pickImage(): Promise<string | undefined> {
@@ -34,7 +34,7 @@ export class ImagePayloadService {
       if (isCancelled()) break
       const image = await this.buildImagePayload(source)
       pixels += image.width * image.height
-      if (pixels > VISION_MAX_PIXELS * 8) {
+      if (pixels > VISION_MAX_REQUEST_PIXELS) {
         const error = new Error('本次图片的总像素过多，请减少图片或缩小尺寸')
         error.name = 'InvalidImageError'
         throw error

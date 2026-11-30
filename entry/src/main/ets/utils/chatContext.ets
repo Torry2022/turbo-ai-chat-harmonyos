@@ -1,4 +1,5 @@
-import { chatImageUris, ChatContextSelection, ChatMessage, ChatTurn, PreparedChatInput } from '../models/ChatTypes'
+import { chatImageUris, ChatContextSelection, ChatMessage, ChatTurn, ImagePayload, PreparedChatInput,
+  VISION_MAX_REQUEST_PIXELS } from '../models/ChatTypes'
 
 interface ContextConfig {
   llm_config?: string
@@ -49,6 +50,61 @@ export function declaredContextTokens(configText: string, metadataText: string =
 
 export function chatContextWindowTokens(declared: number): number {
   return Math.min(declared || MAX_CHAT_CONTEXT_TOKENS, MAX_CHAT_CONTEXT_TOKENS)
+}
+
+export async function fitConversationImages(selection: ChatContextSelection, messages: ChatMessage[],
+  decode: (uri: string) => Promise<ImagePayload>, isCancelled: () => boolean): Promise<ImagePayload[]> {
+  const historyIds = selection.historyMessageIds
+  const turns = selection.turns
+  const firstQuestion = turns.length - 1 - historyIds.length
+  const groups: ImagePayload[][] = []
+  const removedTurns = new Set<ChatTurn>()
+  const removedIds = new Set<number>()
+  let remainingPixels = VISION_MAX_REQUEST_PIXELS
+  let omitOlderImages = false
+
+  // Give this question priority, then keep the newest complete image exchanges that fit.
+  for (let i = turns.length - 1; i >= firstQuestion; i -= 2) {
+    const uris = chatImageUris(turns[i])
+    if (uris.length === 0) continue
+    const group: ImagePayload[] = []
+    let pixels = 0
+    if (!omitOlderImages) {
+      for (const uri of uris) {
+        if (isCancelled()) throw new Error('已取消准备')
+        const image = await decode(uri)
+        pixels += image.width * image.height
+        if (pixels > remainingPixels) {
+          omitOlderImages = true
+          break
+        }
+        group.push(image)
+      }
+    }
+    if (!omitOlderImages) {
+      remainingPixels -= pixels
+      groups.push(group)
+      continue
+    }
+    if (i === turns.length - 1) {
+      const error = new Error('本轮图片的总像素过多，请减少图片或缩小尺寸')
+      error.name = 'InvalidImageError'
+      throw error
+    }
+    removedTurns.add(turns[i])
+    removedTurns.add(turns[i + 1])
+    removedIds.add(historyIds[i - firstQuestion])
+    removedIds.add(historyIds[i - firstQuestion + 1])
+  }
+  if (removedIds.size > 0) {
+    selection.turns = turns.filter((turn: ChatTurn) => !removedTurns.has(turn))
+    selection.historyMessageIds = historyIds.filter((id: number) => !removedIds.has(id))
+    messages.forEach((message: ChatMessage) => {
+      if (removedIds.has(message.id)) selection.omitted.push({ messageId: message.id, role: message.role,
+        content: message.content, reason: '历史图片超出本次图片容量' })
+    })
+  }
+  return groups.reverse().flat()
 }
 
 export async function prepareChatContext(selection: ChatContextSelection, messages: ChatMessage[],

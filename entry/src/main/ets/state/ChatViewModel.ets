@@ -28,7 +28,7 @@ import { LocalModelBenchmark, LocalBenchmarkRecord, LocalBenchmarkResult } from 
 import { ModelLoadAttempt, ModelLoadDiagnostics, modelLoadDiagnosticText } from '../services/ModelLoadDiagnostics'
 import cryptoFramework from '@ohos.security.cryptoFramework'
 import { chatImageUris, setChatImages, ChatContextSnapshot, ChatMessage, ChatTurn, ImagePayload, GenerationResult, GenerationSettings, PerfMetrics } from '../models/ChatTypes'
-import { chatContextWindowTokens, declaredContextTokens, modelMetadataFilename, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
+import { chatContextWindowTokens, declaredContextTokens, fitConversationImages, modelMetadataFilename, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
 import { ImportedModelDraft } from '../models/ImportedModelTypes'
 import {
   CatalogModelType,
@@ -3613,9 +3613,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const selection = this.session.composeContext(requestModel.systemPrompt, text,
       undefined, replacingQuestionId)
     setChatImages(selection.turns[selection.turns.length - 1], attachedImages)
-    const images: string[] = selection.turns.flatMap((turn: ChatTurn) => chatImageUris(turn))
-    const contextImage = images[0] ?? ''
-    if (contextImage.length > 0 && !requestModel.supportsImage) {
+    const hasImages = selection.turns.some((turn: ChatTurn) => chatImageUris(turn).length > 0)
+    if (hasImages && !requestModel.supportsImage) {
       this.toastCallback('当前对话包含图片，请切换到支持图片的模型')
       return
     }
@@ -3629,11 +3628,13 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     let imagePayload: ImagePayload[] | undefined = undefined
     try {
       execution = await this.nativeService.beginChatRequest()
-      if (contextImage.length > 0) imagePayload = await this.imageService.buildChatImages(images, (uri: string) => Promise.resolve(uri),
-          () => this.generationStopping || requestSerial !== this.chatRequestSerial)
-      prepared = await prepareChatContext(selection, this.session.messages, maxNewTokens, contextImage.length > 0,
+      if (hasImages) imagePayload = await fitConversationImages(selection, this.session.messages,
+        (uri: string) => this.imageService.buildImagePayload(uri),
+        () => this.generationStopping || requestSerial !== this.chatRequestSerial)
+      const imageInput = (imagePayload?.length ?? 0) > 0
+      prepared = await prepareChatContext(selection, this.session.messages, maxNewTokens, imageInput,
         (turns: ChatTurn[]) => this.nativeService.prepareChatInput(turns, settings,
-          images.length > 0, imagePayload, execution), deviceInfo.deviceType === 'phone',
+          imageInput, imagePayload, execution), deviceInfo.deviceType === 'phone',
         (turns: ChatTurn[]) => this.nativeService.prepareChatInput(turns, settings, false, undefined, execution),
         () => this.generationStopping || requestSerial !== this.chatRequestSerial)
       if (requestSerial !== this.chatRequestSerial) { execution?.release(); return }
@@ -3657,6 +3658,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.generating = false
       this.generationStopping = false
       this.setStatus(stopped ? '已取消准备' : '准备对话失败，请重试', stopped ? 'neutral' : 'error')
+      if (!stopped && (error as Error).name === 'InvalidImageError') this.toastCallback((error as Error).message)
       this.notify()
       execution?.release()
       return

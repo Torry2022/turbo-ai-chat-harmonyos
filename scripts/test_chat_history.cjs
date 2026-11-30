@@ -109,7 +109,7 @@ const ets = path.join(project, 'entry/src/main/ets');
 const { ChatSession } = load(path.join(ets, 'state/ChatSession.ets'));
 const { ChatHistoryService } = load(path.join(ets, 'services/ChatHistoryService.ets'));
 const { ChatDataService } = load(path.join(ets, 'services/ChatDataService.ets'));
-const { chatContextWindowTokens, declaredContextTokens, prepareChatContext } = load(path.join(ets, 'utils/chatContext.ets'));
+const { chatContextWindowTokens, declaredContextTokens, fitConversationImages, prepareChatContext } = load(path.join(ets, 'utils/chatContext.ets'));
 const { conversationTitle, historyGroup } = load(path.join(ets, 'models/ChatHistoryTypes.ets'));
 function conversation(id = 'c-test-1') {
   const session = new ChatSession();
@@ -380,6 +380,46 @@ add('automatic history spans old profile limits and pins the image to its origin
   assert.equal(result.selection.historyMessageIds.length, 6);
   assert.equal(result.selection.omitted.length, 42);
   assert.equal(result.input.prompt, JSON.stringify(result.selection.turns));
+});
+add('accumulated images omit whole old exchanges without blocking new text or new attachments', async () => {
+  const session = new ChatSession();
+  const addPair = (text, images) => {
+    session.appendMessage('user', text, images);
+    session.markGeneration(session.appendMessage('assistant', 'reply to ' + text), 'complete', 'eos');
+  };
+  addPair('old images', ['old1', 'old2', 'old3', 'old4']);
+  addPair('text history', []);
+  addPair('middle images', ['mid1', 'mid2', 'mid3', 'mid4']);
+  addPair('latest images', ['new1', 'new2', 'new3', 'new4']);
+  const decoded = [];
+  const decode = async uri => {
+    decoded.push(uri);
+    return { pixels: uri, width: 800, height: 800 };
+  };
+  const unchanged = JSON.stringify(session.messages);
+  const followUp = session.composeContext('system', 'text follow-up');
+  const images = await fitConversationImages(followUp, session.messages, decode, () => false);
+  assert.deepEqual(Array.from(images, image => image.pixels),
+    ['mid1', 'mid2', 'mid3', 'mid4', 'new1', 'new2', 'new3', 'new4']);
+  assert.deepEqual(Array.from(followUp.turns, turn => turn.content),
+    ['system', 'text history', 'reply to text history', 'middle images', 'reply to middle images',
+      'latest images', 'reply to latest images', 'text follow-up']);
+  assert.equal(followUp.historyMessageIds.length, 6);
+  assert.deepEqual(Array.from(followUp.omitted, omission => omission.content), ['old images', 'reply to old images']);
+  assert.equal(decoded.includes('old2'), false);
+  assert.equal(JSON.stringify(session.messages), unchanged);
+
+  const withImages = session.composeContext('', 'new group');
+  withImages.turns.at(-1).imageUris = ['a', 'b', 'c', 'd', 'e'];
+  const next = await fitConversationImages(withImages, session.messages, decode, () => false);
+  assert.deepEqual(Array.from(next, image => image.pixels), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(Array.from(withImages.turns, turn => turn.content), ['text history', 'reply to text history', 'new group']);
+
+  const oversized = session.composeContext('', 'oversized group');
+  oversized.turns.at(-1).imageUris = Array(9).fill('image');
+  await assert.rejects(fitConversationImages(oversized, session.messages, decode, () => false),
+    error => error.name === 'InvalidImageError');
+  await assert.rejects(fitConversationImages(oversized, session.messages, decode, () => true), /已取消准备/);
 });
 add('visual selection uses cheap text probes and verifies the exact image cost before submission', async () => {
   const session = new ChatSession();

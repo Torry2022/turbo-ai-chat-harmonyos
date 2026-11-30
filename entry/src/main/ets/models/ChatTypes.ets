@@ -162,3 +162,4 @@ export interface GenerationSettings {
 }
 
 export const VISION_MAX_PIXELS: number = 640000
+export const VISION_MAX_REQUEST_PIXELS: number = VISION_MAX_PIXELS * 8
