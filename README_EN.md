@@ -272,27 +272,44 @@ Turbo AI Chat is a local AI application for HarmonyOS NEXT that runs a range of 
 
 ### Local chat
 
-Run text and multimodal large language models on the device through MNN, with streaming output, stop control, question editing, regeneration, deep thinking and multi-turn text or image conversations. Replies can render Markdown, code, formulas, tables and reasoning content, while offline Mandarin dictation provides another input method.
+- Run text and multimodal large language models directly on the device through MNN. Once a model is installed, text conversations, image questions and follow-up questions work without an internet connection. Compatible vision models can take multiple images in a single turn.
+- Replies stream as they are generated and can render Markdown, code, formulas, tables and reasoning content. Deep-thinking controls and offline Mandarin dictation are also available.
+- Stop generation, edit a question or regenerate an answer. Content already produced is retained after a stop, timeout or output limit, while regenerated answers remain available as switchable versions that can continue the conversation.
+
+### Context and history
+
+- Conversations, images and answer versions stay on the device. Search titles, message text and previous answer versions, rename or delete conversations, or branch a new conversation from any answer.
+- The app measures the actual templated input in tokens, retains the latest complete exchanges that fit and reserves room for the answer. Matching text history can reuse the KV cache, and the exact context used for the latest answer, including omission reasons, can be inspected.
+- Message images can be previewed before sending and viewed full screen with zoom and pan. Images remain attached to their original messages so follow-up questions still work after reopening a conversation.
+- Turn one or more exchanges into a Light or Dark share image, save it to Photos or open the system share sheet. Conversations can also be exported as Markdown or an image-inclusive ZIP, while complete history supports backup and restore.
 
 ### Model management
 
-Download models from the Model Gallery or import compatible MNN chat models from a folder, ZIP file or pushed directory. The app manages chat, decision, embedding and reranking models, with controls for loading, switching, release, ordering, startup loading, threads and generation settings.
+- The Model Gallery combines MNN's official catalog with supplemental sources for browsing and downloading chat, decision, embedding and reranking models. Chat models can also be filtered by capability. Downloads can be paused, resumed and monitored across tabs, and unfinished tasks can be restored after reopening the app.
+- Chat models can also be imported from a folder, ZIP file or pushed directory. Each of the four model categories has independent installation, loading and release controls, and models can be reordered.
+- Configure inference threads, generation settings, deep thinking and startup loading. The Models page shows the currently loaded models, effective runtime configuration, memory use and loading history on the device.
 
-### Conversation history
+### On-device model capabilities
 
-Conversations, images and answer versions stay on the device and can be searched, renamed, deleted or branched, with the context used for an answer available for inspection. Conversations can also become shareable pictures, Markdown files or image-inclusive ZIP files, while complete history supports backup and restore.
+- Chat models handle text and image conversations. Decision models support selection, scoring and yes-or-no judgments through a dedicated trial interface.
+- Embedding models convert individual or batched text into vectors, while reranking models reorder candidate text by relevance to a query for retrieval, knowledge-base and other local application workflows.
 
 ### API services
 
-Expose OpenAI-compatible Chat Completions and Responses endpoints together with decision, embedding, reranking and runtime APIs, including streaming output, image input and optional authentication. Services can be reached over the LAN or forwarded with HDC over USB to an offline device. The Turbo CLI manages models and services, runs inference and controls multiple devices concurrently.
+- Expose OpenAI-compatible Chat Completions and Responses endpoints together with decision, embedding, reranking, model-listing and runtime-status APIs. Chat endpoints support streaming output, image input, measured token usage and reasoning content.
+- Built-in documentation, request examples, API logs and optional authentication make the service usable over a LAN or through HDC forwarding to an offline device.
+- Turbo CLI can load and release models, start and stop services, run inference and inspect status from a computer. It can also control multiple devices connected through USB or network debugging at the same time.
 
-### Runtime monitoring
+### Runtime observability
 
-The Monitor page brings together model status, CPU, memory, temperature and storage use. Each answer exposes first-token latency, generation speed, token counts and effective runtime settings. Loaded chat models can also be tried from the Models page, with results retained for later comparison.
+- The Monitor page brings together model status, CPU, application and system memory, device temperature and storage use. The Chat page also keeps the active model and key runtime state visible.
+- Every answer version exposes time to first token, prefill and decode time, generation rate, token counts, thread configuration and generation settings, with an option to export the run details.
+- Loaded chat models can be tried directly from the Models page. Results are retained by time, can be filtered by model and can be compared in pairs on the same device.
 
-### One codebase across devices
+### Multi-device deployment
 
-The same application adapts to phones, tablets and PCs, switching navigation, sidebars and content layouts with the window width. It supports Light, Dark and System appearance options together with touch, mouse and physical keyboard interaction.
+- The same application adapts to phones, tablets and PCs, switching navigation, history sidebars, content columns and dialog layouts with the window width. Light, Dark and System appearance modes are available throughout.
+- The interface supports touch, mouse and physical keyboards. Wide layouts provide sidebars and shortcuts, keyboard commands cover common send and new-conversation actions, and message content can be copied as visible text, Markdown or code according to the task.
 
 ## Screenshots
 
@@ -369,11 +386,11 @@ The server keeps at most 16 connections. Each request must be received within 15
 
 On PCs and 2-in-1 devices, an active API service or model task requests a system background computation task and releases it when finished. The system displays a corresponding notification. In the background, the app also attempts to reduce power-saving restrictions on computation, restoring the default policy when the task ends or the app returns to the foreground. System scheduling can still make background inference substantially slower than foreground inference. Background computation on regular phones and tablets requires additional system authorization, so inference and API use currently require keeping the app in the foreground. Model downloads use an independent background data-transfer task, released when paused or finished. Switching away saves a conversation checkpoint and returning preserves the current state.
 
-Image conversations support follow-up questions about the same image. History is trimmed to the model's context capacity. Each request context supports one image. Start a new conversation when changing images. Images are saved with their original messages so conversations can be reopened and continued.
+Compatible vision models accept multiple images in one turn and preserve their selection order. Reopen the conversation to ask about a specific image. The app counts tokens using the model’s chat template, reserves room for the reply, and keeps recent complete exchanges and those containing the original images within the model and device budgets.
 
 The chat API accepts text and image input, serves the currently loaded chat model, and processes one generation request at a time. For models that emit `<think>`, `/v1/chat/completions` returns reasoning in `reasoning_content`, while `/v1/responses` returns a separate reasoning output item; the final answer remains in the regular text field. Non-streaming Chat Completions reports runtime-measured input and output token counts in `usage`. Streaming requests can set `stream_options.include_usage: true` to receive a final usage chunk. When counts are unavailable or output tokens are estimated, non-streaming Chat Completions omits `usage` and the streaming usage chunk reports null. Responses returns `usage: null` when its count breakdown is incomplete, including responses with reasoning output. The server runs with the app and stops when the app exits. The device and client must be reachable on the same LAN.
 
-With an image-capable model loaded, `/v1/chat/completions` accepts `text` and `image_url` parts in a user message's `content` array. `/v1/responses` uses `input_text` and `input_image`. Supply a PNG, JPEG or WebP Base64 Data URL, or a directly accessible public HTTP/HTTPS URL. Each request supports one image. Clients must include the original image and message history for follow-up questions. Remote images are limited to 10 MiB, a 30-second download and three redirects. Source images must not exceed 40 million pixels. The existing 1 MiB request-body limit still applies, so use a URL for larger images. Input token counts include both images and text. When the model configuration declares a context capacity, oversized API requests return an explicit error and the app trims older complete exchanges first. Capacity is reported as unknown when the model package does not declare it.
+With an image-capable model loaded, `/v1/chat/completions` accepts `text` and `image_url` parts in a user message's `content` array. `/v1/responses` uses `input_text` and `input_image`. Supply a PNG, JPEG or WebP Base64 Data URL, or a directly accessible public HTTP/HTTPS URL. With a compatible vision model, a user message can contain multiple image parts, processed in order. Clients must preserve the original image order and include the message history for follow-up questions. Remote images are limited to 10 MiB, a 30-second download and three redirects. Source images must not exceed 40 million pixels. Resized images can total up to 5.12 million pixels per request. The API request body is limited to 1 MiB, so use a URL for larger images. Input token counts include both images and text. If a model declares its context capacity and an image API request exceeds it, the API returns an error. Clients can shorten the input or reduce the reserved output.
 
 Example user message
 
