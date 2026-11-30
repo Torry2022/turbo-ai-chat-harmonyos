@@ -1009,8 +1009,6 @@ export class OpenAiApiServer {
     requestedTemperature?: number,
     requestedTopP?: number
   ): ApiGenerationRequest {
-    const images = turns.filter((turn: ChatTurn) => (turn.imageUri ?? '').length > 0)
-    if (images.length > 1) throw new Error('当前每次请求支持一张图片。')
     const defaults = this.callbacks.currentSettings()
     const defaultMaxTokens = this.callbacks.currentMaxNewTokens()
     return {
@@ -1667,24 +1665,25 @@ function parseResponseInput(instructions: string, input?: string | ApiMessageInp
 function parseMessage(message: ApiMessageInput): ChatTurn {
   const role = normalizeRole(message.role ?? '')
   const content = contentText(message.content)
-  let imageUri = ''
+  const imageUris: string[] = []
   if (Array.isArray(message.content)) {
     for (const part of message.content) {
       if (part.type !== 'image_url' && part.type !== 'input_image') continue
       if (role !== 'user') throw new Error('图片只能放在用户消息中。')
-      if (imageUri.length > 0) throw new Error('当前每次请求支持一张图片。')
       const value = part.image_url
-      imageUri = typeof value === 'string' ? value : value?.url ?? ''
+      const imageUri = typeof value === 'string' ? value : value?.url ?? ''
       if (imageUri.length === 0) throw new Error('请提供图片地址或 Base64 图片。')
       if (!/^https?:\/\//i.test(imageUri) && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(imageUri)) {
         throw new Error('请提供图片的 HTTP 地址或 PNG、JPEG、WebP Base64 数据。')
       }
+      imageUris.push(imageUri)
     }
   }
   if (content.length <= 0) {
-    if (imageUri.length === 0) throw new Error('消息内容不能为空。')
+    if (imageUris.length === 0) throw new Error('消息内容不能为空。')
   }
-  return { role, content: content.length > 0 ? content : '请描述这张图片。', imageUri }
+  return { role, content: content.length > 0 ? content : '请描述这张图片。',
+    imageUri: imageUris[0] ?? '', imageUris: imageUris.length > 1 ? imageUris : undefined }
 }
 
 function normalizeRole(role: string): string {

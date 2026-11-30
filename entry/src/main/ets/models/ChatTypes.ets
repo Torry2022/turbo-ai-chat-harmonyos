@@ -1,4 +1,18 @@
-export interface ChatMessage {
+export interface ChatImages {
+  imageUri?: string
+  imageUris?: string[]
+}
+
+export function chatImageUris(source: ChatImages): string[] {
+  return source.imageUris ?? (source.imageUri ? [source.imageUri] : [])
+}
+
+export function setChatImages(target: ChatImages, uris: string[]): void {
+  target.imageUri = uris[0] ?? ''
+  target.imageUris = uris.length > 1 ? uris : undefined
+}
+
+export interface ChatMessage extends ChatImages {
   id: number
   role: string
   content: string
@@ -82,10 +96,9 @@ export interface NativeGenerationTiming {
   visionMs: number
 }
 
-export interface ChatTurn {
+export interface ChatTurn extends ChatImages {
   role: string
   content: string
-  imageUri?: string
 }
 
 export interface ChatContextOmission {

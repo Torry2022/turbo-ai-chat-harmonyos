@@ -78,7 +78,7 @@ export struct ChatContextDialog {
     turns.forEach((turn: ChatTurn, index: number) => {
       if (turn.role === 'user') {
         rounds.push({ question: turn.content, answer: '', current: index === turns.length - 1,
-          hasImage: (turn.imageUri ?? '').length > 0 })
+          hasImage: (turn.imageUris?.length ?? (turn.imageUri ? 1 : 0)) > 0 })
       } else if (turn.role === 'assistant') {
         if (rounds.length === 0) rounds.push({ question: '', answer: turn.content, current: false, hasImage: false })
         else rounds[rounds.length - 1].answer = turn.content

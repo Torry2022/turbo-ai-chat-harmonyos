@@ -1,3 +1,4 @@
+import { chatImageUris } from '../models/ChatTypes'
 import { DisplayFormula } from './DisplayFormula'
 import { CodeBlockText } from './CodeBlockText'
 import { codeLanguageLabel } from '../utils/codeHighlight'
@@ -124,9 +125,15 @@ export struct ChatShareCard {
         Text(turn.question.content.trim()).fontSize(first && this.turns.length === 1 ? 24 : 20)
           .fontWeight(FontWeight.Bold).fontColor(this.ink()).width('100%').wordBreak(WordBreak.BREAK_WORD)
       }
-      if (turn.question.imageUri && !turn.question.imageUnavailable) {
-        Image(turn.question.imageUri.startsWith('/') ? fileUri.getUriFromPath(turn.question.imageUri) : turn.question.imageUri)
-          .width('100%').constraintSize({ maxHeight: 320 }).objectFit(ImageFit.Contain).borderRadius(7)
+      if (!turn.question.imageUnavailable && chatImageUris(turn.question).length > 0) {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(chatImageUris(turn.question), (uri: string, _index: number) => {
+            Image(uri.startsWith('/') ? fileUri.getUriFromPath(uri) : uri)
+              .width(chatImageUris(turn.question).length > 1 ? '49%' : '100%')
+              .constraintSize({ maxHeight: chatImageUris(turn.question).length > 1 ? 170 : 320 })
+              .objectFit(ImageFit.Contain).borderRadius(7).margin({ bottom: 4 })
+          }, (uri: string, index: number) => `${index}-${uri}`)
+        }.width('100%')
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }

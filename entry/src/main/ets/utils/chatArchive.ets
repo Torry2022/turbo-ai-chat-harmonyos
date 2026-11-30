@@ -1,5 +1,5 @@
 import { ChatConversation } from '../models/ChatHistoryTypes'
-import { ChatMessage } from '../models/ChatTypes'
+import { chatImageUris, ChatMessage } from '../models/ChatTypes'
 
 export interface ChatArchive {
   format: string
@@ -11,12 +11,12 @@ export interface ChatArchive {
 export const CHAT_ARCHIVE_MANIFEST_MAX_BYTES: number = 16 * 1024 * 1024
 
 export function archiveImagePath(value: string): boolean {
-  return /^images\/[0-9]+-[0-9]+$/.test(value)
+  return /^images\/[0-9]+-[0-9]+(?:-[0-9]+)?$/.test(value)
 }
 
 export function parseChatArchive(text: string): ChatArchive {
   const archive = JSON.parse(text) as ChatArchive
-  if (!archive || archive.format !== 'turbo-ai-chat-history' || archive.version !== 1 ||
+  if (!archive || archive.format !== 'turbo-ai-chat-history' || (archive.version !== 1 && archive.version !== 2) ||
     !Number.isFinite(archive.createdAt) || !Array.isArray(archive.conversations)) {
     throw new Error('无法识别此备份，请选择 Turbo AI Chat 导出的备份文件')
   }
@@ -34,7 +34,10 @@ export function parseChatArchive(text: string): ChatArchive {
         !['user', 'assistant', 'notice'].includes(message.role) || typeof message.content !== 'string' ||
         typeof message.time !== 'string' || typeof message.includeInContext !== 'boolean' ||
         typeof message.thinkingExpanded !== 'boolean' || typeof message.imageUri !== 'string' ||
-        (message.imageUri !== '' && !archiveImagePath(message.imageUri))) {
+        (message.imageUri !== '' && !archiveImagePath(message.imageUri)) ||
+        (message.imageUris !== undefined && (archive.version !== 2 || !Array.isArray(message.imageUris) ||
+          message.imageUris[0] !== message.imageUri ||
+          message.imageUris.some((uri: string) => typeof uri !== 'string' || !archiveImagePath(uri))))) {
         throw new Error('备份中的消息或图片引用无效')
       }
       messages.add(message.id)
@@ -48,7 +51,7 @@ export function conversationMarkdown(record: ChatConversation): string {
   record.messages.forEach((message: ChatMessage) => {
     if (message.kind === 'notice' || message.role === 'notice') return
     blocks.push(`## ${message.role === 'user' ? '你' : (message.modelName || '助手')}`)
-    if (message.imageUri) blocks.push(`![图片](${message.imageUri})`)
+    chatImageUris(message).forEach((uri: string) => { blocks.push(`![图片](${uri})`) })
     blocks.push(message.content)
   })
   return blocks.join('\n\n') + '\n'

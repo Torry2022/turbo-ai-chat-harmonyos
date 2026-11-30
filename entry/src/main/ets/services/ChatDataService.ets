@@ -6,7 +6,7 @@ import zlib from '@ohos.zlib'
 import util from '@ohos.util'
 import { ChatArchive, CHAT_ARCHIVE_MANIFEST_MAX_BYTES, conversationMarkdown } from '../utils/chatArchive'
 import { generationDetailsJson } from '../utils/generationDetails'
-import { ChatMessage } from '../models/ChatTypes'
+import { chatImageUris, ChatMessage } from '../models/ChatTypes'
 import { ChatConversation, ChatConversationOrigin } from '../models/ChatHistoryTypes'
 import { inspectChatArchiveZip } from '../utils/chatArchiveZip'
 import { ChatHistoryService } from './ChatHistoryService'
@@ -41,7 +41,7 @@ export class ChatDataService {
         const record = archive.conversations[0]
         this.writeText(`${directory}/conversation.md`, conversationMarkdown(record))
         name = `${record.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').substring(0, 60) || '对话'}`
-        if (record.messages.every((message: ChatMessage) => message.imageUri === '')) {
+        if (record.messages.every((message: ChatMessage) => chatImageUris(message).length === 0)) {
           source = `${directory}/conversation.md`
           name += '.md'
           suffix = 'Markdown|.md'
@@ -126,8 +126,8 @@ export class ChatDataService {
       if (archive.conversations.length === 0) throw new Error('备份中没有对话记录')
       for (const record of archive.conversations) {
         for (const message of record.messages) {
-          if (message.imageUri && !(await fs.stat(`${directory}/${message.imageUri}`)).isFile()) {
-            throw new Error('备份中的图片不完整')
+          for (const image of chatImageUris(message)) {
+            if (!(await fs.stat(`${directory}/${image}`)).isFile()) throw new Error('备份中的图片不完整')
           }
         }
       }

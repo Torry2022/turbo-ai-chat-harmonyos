@@ -31,7 +31,7 @@ public:
     struct ChatTurn {
         std::string role;
         std::string content;
-        bool hasImage = false;
+        size_t imageCount = 0;
     };
 
     struct ImageData {
@@ -63,7 +63,7 @@ public:
 
     bool load(const std::string& configPath, int threadNum, const SamplingConfig& sampling, std::string& error);
     PreparedChatInput prepareChatInput(const std::vector<ChatTurn>& messages, int thinkingMode,
-        bool imageInput, std::string& error, const ImageData* image = nullptr);
+        const std::vector<ImageData>& images, std::string& error);
     std::string generate(const std::string& prompt, const SamplingConfig& sampling, std::string& error);
     GenerationResult generateStreaming(
         const std::string& prompt,
@@ -84,7 +84,7 @@ public:
         const std::atomic_bool* cancellation = nullptr);
     GenerationResult generateImageChatStreaming(
         const std::vector<ChatTurn>& messages,
-        const ImageData& image,
+        const std::vector<ImageData>& images,
         const SamplingConfig& sampling,
         const std::function<void(const std::string&)>& onChunk,
         std::string& error);
@@ -104,7 +104,7 @@ private:
     std::vector<int> kvCachePromptTokens_;
     std::string preparedImagePrompt_;
     std::vector<int> preparedImageTokens_;
-    ImageData preparedImage_;
+    std::vector<ImageData> preparedImages_;
     int preparedImageThinkingMode_ = -1;
     double preparedVisionUs_ = 0;
     std::atomic<int> requestedThreads_{0};

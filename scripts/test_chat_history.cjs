@@ -118,6 +118,34 @@ function conversation(id = 'c-test-1') {
   session.appendMessage('assistant', '<think>思考</think>回答一。', '', true);
   return { version: 1, id, title: '测试对话', createdAt: 1000, updatedAt: 2000, messages: session.messages };
 }
+add('multi-image history reopens and restores every attachment in the original order', async () => {
+  const sourceDir = path.join(temporary, 'multi-source');
+  fs.mkdirSync(sourceDir);
+  const source = new ChatHistoryService();
+  await source.initialize(sourceDir);
+  const record = conversation('c-multi');
+  const images = ['camera', 'cat', 'coffee', 'astronaut'];
+  record.messages[0].imageUris = images.map(name => {
+    const filename = path.join(sourceDir, name);
+    fs.writeFileSync(filename, name);
+    return filename;
+  });
+  record.messages[0].imageUri = record.messages[0].imageUris[0];
+  const readImages = message => Array.from(message.imageUris, name => fs.readFileSync(name, 'utf8'));
+  await source.save(record);
+  const opened = await source.load(record.id);
+  assert.deepEqual(readImages(opened.messages[0]), images);
+  const session = new ChatSession();
+  session.restore(opened.messages);
+  const context = session.composeContext('', 'Tell me about the second picture');
+  assert.deepEqual(Array.from(context.turns[0].imageUris), Array.from(opened.messages[0].imageUris));
+  const exportDir = path.join(temporary, 'multi-export');
+  const archive = await source.exportArchive(exportDir);
+  assert.equal(archive.version, 2);
+  const restored = (await source.restoreRecords(archive, exportDir))[0];
+  assert.deepEqual(readImages(restored.messages[0]), images);
+});
+
 add('chat backups preserve images and answer versions while restoring independent records', async () => {
   const root = path.join(temporary, 'archive-roundtrip'); fs.mkdirSync(root);
   const source = new ChatHistoryService(); await source.initialize(root);
@@ -482,7 +510,7 @@ add('clear removes damaged records; a corrupt index cannot resurrect deletion', 
 add('history actions preserve loaded model and reject busy transitions', async () => {
   const { ChatViewModel } = load(path.join(ets, 'state/ChatViewModel.ets'));
   const view = new ChatViewModel();
-  view.imageService = { buildImagePayload: async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 }) };
+  view.imageService.buildImagePayload = async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 });
   view.notify = view.notifyAndScroll = view.notifyAndMaybeScroll = () => {};
   view.historyReady = true;
   view.loaded = true;
@@ -536,7 +564,7 @@ add('history actions preserve loaded model and reject busy transitions', async (
 add('conversation drafts survive navigation and model switches', async () => {
   const { ChatViewModel } = load(path.join(ets, 'state/ChatViewModel.ets'));
   const view = new ChatViewModel();
-  view.imageService = { buildImagePayload: async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 }) };
+  view.imageService.buildImagePayload = async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 });
   view.notify = view.notifyAndScroll = view.notifyAndMaybeScroll = () => {};
   view.historyReady = true;
   await view.historyService.initialize(path.join(temporary, 'drafts'));
@@ -559,7 +587,7 @@ add('conversation drafts survive navigation and model switches', async () => {
 add('generation failures retain streamed text and failed state', async () => {
   const { ChatViewModel } = load(path.join(ets, 'state/ChatViewModel.ets'));
   const view = new ChatViewModel();
-  view.imageService = { buildImagePayload: async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 }) };
+  view.imageService.buildImagePayload = async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 });
   view.notify = view.notifyAndScroll = view.notifyAndMaybeScroll = () => {};
   view.historyReady = true;
   view.loaded = true;
@@ -588,7 +616,7 @@ add('generation failures retain streamed text and failed state', async () => {
 async function actionView(name) {
   const { ChatViewModel } = load(path.join(ets, 'state/ChatViewModel.ets'));
   const view = new ChatViewModel();
-  view.imageService = { buildImagePayload: async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 }) };
+  view.imageService.buildImagePayload = async () => ({ pixels: new ArrayBuffer(4), width: 1, height: 1 });
   view.notify = view.notifyAndScroll = view.notifyAndMaybeScroll = view.refreshStats = () => {};
   view.historyReady = view.loaded = true;
   await view.historyService.initialize(path.join(temporary, name));

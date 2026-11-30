@@ -1,5 +1,5 @@
 // Inspect ZIP metadata before allowing the system decompressor to write files.
-import { CHAT_ARCHIVE_MANIFEST_MAX_BYTES } from './chatArchive'
+import { archiveImagePath, CHAT_ARCHIVE_MANIFEST_MAX_BYTES } from './chatArchive'
 export function inspectChatArchiveZip(size: number, read: (offset: number, length: number) => Uint8Array): number {
   const fail = (): never => { throw new Error('备份压缩包损坏或格式不受支持') }
   if (size < 22) return fail()
@@ -47,7 +47,7 @@ export function inspectChatArchiveZip(size: number, read: (offset: number, lengt
       root = prefix
     }
     const relative = name.substring(prefix.length)
-    if (!['', 'images/', 'manifest.json'].includes(relative) && !/^images\/[0-9]+-[0-9]+$/.test(relative)) return fail()
+    if (!['', 'images/', 'manifest.json'].includes(relative) && !archiveImagePath(relative)) return fail()
     if (relative === 'manifest.json') {
       manifests++
       if (original > CHAT_ARCHIVE_MANIFEST_MAX_BYTES) throw new Error('备份中的对话文本过大，无法在本机恢复')

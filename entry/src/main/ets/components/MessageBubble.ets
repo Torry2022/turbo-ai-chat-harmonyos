@@ -8,7 +8,7 @@ import fileUri from '@ohos.file.fileuri'
 import { StreamingText } from './StreamingText'
 import { EditQuestionConfirmDialog } from './EditQuestionConfirmDialog'
 import { ActionButtonStyle, CompactActionStyle } from './ButtonStyles'
-import { ChatMessage } from '../models/ChatTypes'
+import { chatImageUris, ChatMessage } from '../models/ChatTypes'
 import { MarkdownBlock, MarkdownSpan, parseInlineMarkdown, parseLightMarkdown } from '../utils/markdown'
 import { CHAT_TABLE_SCROLL_PREFIX, fillTableWidth, tableColumnWidths, tableWidth } from '../utils/markdownTable'
 import { parseAssistantText } from '../utils/thinking'
@@ -39,7 +39,7 @@ export struct MessageBubble {
   @Prop canBranch: boolean = false
   onBranch: () => void = () => {}
   onShareImage: () => void = () => {}
-  @State private failedImageUri: string = ''
+  @State private failedImageUris: string[] = []
   @State private editing: boolean = false
   @State private editText: string = ''
   private editController: TextAreaController = new TextAreaController()
@@ -675,18 +675,25 @@ export struct MessageBubble {
                 .margin({ left: 16 }).flexShrink(0)
             }.width('100%').height(20)
           }
-          if (this.message.imageUnavailable || (this.message.imageUri.length > 0 && this.failedImageUri === this.message.imageUri)) {
-            Text(this.message.imageUnavailable ? '此图片未能保存' : '图片暂时无法打开').fontSize(11).fontColor($r('app.color.text_muted'))
-          }
-          if (this.message.imageUri.length > 0 && !this.message.imageUnavailable && this.failedImageUri !== this.message.imageUri) {
-            Image(this.message.imageUri.startsWith('/') ? fileUri.getUriFromPath(this.message.imageUri) : this.message.imageUri)
-              .width(132)
-              .height(88)
-              .objectFit(ImageFit.Cover)
-              .borderRadius(8)
-              .accessibilityText('预览消息图片').id(`message-${this.message.id}-image`)
-              .onError(() => { this.failedImageUri = this.message.imageUri })
-              .onClick(() => this.onPreviewImage(this.message.imageUri.startsWith('/') ? fileUri.getUriFromPath(this.message.imageUri) : this.message.imageUri))
+          if (this.message.imageUnavailable) {
+            Text('有图片未能保存').fontSize(11).fontColor($r('app.color.text_muted'))
+          } else if (chatImageUris(this.message).length > 0) {
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(chatImageUris(this.message), (uri: string, index: number) => {
+                if (this.failedImageUris.includes(uri)) {
+                  Text(`第 ${index + 1} 张图片暂时无法打开`).fontSize(11).fontColor($r('app.color.text_muted'))
+                } else {
+                  Image(uri.startsWith('/') ? fileUri.getUriFromPath(uri) : uri)
+                    .width(chatImageUris(this.message).length > 1 ? '46%' : 132)
+                    .constraintSize({ maxWidth: 132 }).height(88).objectFit(ImageFit.Cover).borderRadius(8)
+                    .margin({ right: 6, bottom: 6 })
+                    .accessibilityText(`预览第 ${index + 1} 张消息图片`)
+                    .id(index === 0 ? `message-${this.message.id}-image` : `message-${this.message.id}-image-${index + 1}`)
+                    .onError(() => { this.failedImageUris = this.failedImageUris.concat(uri) })
+                    .onClick(() => this.onPreviewImage(uri.startsWith('/') ? fileUri.getUriFromPath(uri) : uri))
+                }
+              }, (uri: string, index: number) => `${index}-${uri}`)
+            }.width('100%')
           }
           if (this.message.role === 'assistant' && this.hasThinking()) {
             this.ThinkingBlock()

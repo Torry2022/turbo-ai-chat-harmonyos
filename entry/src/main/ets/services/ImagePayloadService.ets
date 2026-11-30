@@ -8,16 +8,40 @@ import { ImagePayload, VISION_MAX_PIXELS } from '../models/ChatTypes'
 
 export class ImagePayloadService {
   async pickImage(): Promise<string | undefined> {
+    return (await this.pickImages(1))[0]
+  }
+
+  async pickImages(maxCount: number): Promise<string[]> {
     const photoPicker = new photoAccessHelper.PhotoViewPicker()
     const options = new photoAccessHelper.PhotoSelectOptions()
     options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE
-    options.maxSelectNumber = 1
+    options.maxSelectNumber = maxCount
     try {
       const result = await photoPicker.select(options)
-      return result.photoUris.length > 0 ? result.photoUris[0] : undefined
+      return result.photoUris
     } catch (_) {
-      return undefined
+      return []
     }
+  }
+
+  async buildChatImages(uris: string[], resolveUri: (uri: string) => Promise<string>,
+    isCancelled: () => boolean): Promise<ImagePayload[]> {
+    const images: ImagePayload[] = []
+    let pixels = 0
+    for (const uri of uris) {
+      if (isCancelled()) break
+      const source = await resolveUri(uri)
+      if (isCancelled()) break
+      const image = await this.buildImagePayload(source)
+      pixels += image.width * image.height
+      if (pixels > VISION_MAX_PIXELS * 8) {
+        const error = new Error('本次图片的总像素过多，请减少图片或缩小尺寸')
+        error.name = 'InvalidImageError'
+        throw error
+      }
+      images.push(image)
+    }
+    return images
   }
 
   async buildImagePayload(uri: string): Promise<ImagePayload> {

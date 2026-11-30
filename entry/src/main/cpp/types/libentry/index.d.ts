@@ -39,7 +39,12 @@ export interface PreparedChatInput {
   modelConfig: string;
 }
 
-export const prepareChatInput: (turns: ChatTurn[], settings: GenerationSettings, imageInput: boolean, pixels?: ArrayBuffer, width?: number, height?: number) => Promise<PreparedChatInput>;
+export interface ImagePayload {
+  pixels: ArrayBuffer;
+  width: number;
+  height: number;
+}
+export const prepareChatInput: (turns: ChatTurn[], settings: GenerationSettings, images: ImagePayload[]) => Promise<PreparedChatInput>;
 
 export const loadModel: (configPath: string, threadNum?: number, maxNewTokens?: number, settings?: GenerationSettings) => string;
 export const loadModelAsync: (configPath: string, threadNum?: number, maxNewTokens?: number, settings?: GenerationSettings) => Promise<string>;
@@ -69,9 +74,7 @@ export const cancelTitleGeneration: () => void;
 export const setDiagnosticLogging: (enabled: boolean) => boolean;
 export const generateImageChatStream: (
   messages: ChatTurn[],
-  rgbaPixels: ArrayBuffer,
-  width: number,
-  height: number,
+  images: ImagePayload[],
   maxNewTokens: number,
   settings: GenerationSettings,
   onChunk: (chunk: string) => void

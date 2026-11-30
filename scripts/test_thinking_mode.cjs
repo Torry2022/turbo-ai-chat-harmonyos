@@ -109,7 +109,7 @@ const flush=async()=>{for(let i=0;i<20;i++) await Promise.resolve();};
   assert.equal(view.contextWindowTokens,0);
   console.log('PASS model/path changes reject stale reads and missing templates hide the control');
   const received=[];
-  const native={generateChatStream:async(_turns,_limit,settings,_chunk,title)=>{received.push({settings,title});return {};},generateImageChatStream:async(_turns,_pixels,_w,_h,_limit,settings)=>{received.push({settings});return {};}};
+  const native={generateChatStream:async(_turns,_limit,settings,_chunk,title)=>{received.push({settings,title});return {};},generateImageChatStream:async(_turns,_images,_limit,settings)=>{received.push({settings});return {};}};
   const {NativeInferenceService}=moduleFrom('services/NativeInferenceService.ets',id=>{
     if(id==='./ModelExecutionService') return moduleFrom('services/ModelExecutionService.ets',()=>({}));
     assert.equal(id,'libentry.so');return {default:native};

@@ -1,4 +1,4 @@
-import { ChatAnswerVersion, ChatContextOmission, ChatContextSelection, ChatMessage, ChatTurn, GenerationStopReason, PerfMetrics } from '../models/ChatTypes'
+import { setChatImages, ChatAnswerVersion, ChatContextOmission, ChatContextSelection, ChatMessage, ChatTurn, GenerationStopReason, PerfMetrics } from '../models/ChatTypes'
 import { nowTime } from '../utils/formatters'
 import { sanitizeAssistantText, sanitizeStreamingAssistantText } from '../utils/generationText'
 import { answerTextForContext, isLikelyIncompleteAssistantText, parseAssistantText } from '../utils/thinking'
@@ -63,7 +63,7 @@ export class ChatSession {
       }
       versions.push(next)
       return {
-        id: message.id, role: message.role, content: next.content, imageUri: message.imageUri,
+        id: message.id, role: message.role, content: next.content, imageUri: message.imageUri, imageUris: message.imageUris,
         time: next.time, createdAt: next.createdAt, modelId: next.modelId, modelName: next.modelName,
         kind: message.kind, generationState: next.generationState, includeInContext: next.includeInContext,
         thinkingExpanded: next.thinkingExpanded, answerVersions: versions, answerVersionIndex: versions.length - 1
@@ -80,7 +80,7 @@ export class ChatSession {
     versions[message.answerVersionIndex ?? 0] = this.answerSnapshot(message)
     const selected = versions[index]
     this.messages = this.messages.map((item: ChatMessage) => item.id !== messageId ? item : {
-      id: item.id, role: item.role, content: selected.content, imageUri: item.imageUri,
+      id: item.id, role: item.role, content: selected.content, imageUri: item.imageUri, imageUris: item.imageUris,
       time: selected.time, createdAt: selected.createdAt, completedAt: selected.completedAt,
       modelId: selected.modelId, modelName: selected.modelName, kind: item.kind,
       generationState: selected.generationState, stopReason: selected.stopReason, includeInContext: selected.includeInContext,
@@ -156,12 +156,12 @@ export class ChatSession {
     }
   }
 
-  appendMessage(role: string, content: string, imageUri: string = '', includeInContext: boolean = true): number {
+  appendMessage(role: string, content: string, image: string | string[] = '', includeInContext: boolean = true): number {
     const message: ChatMessage = {
       id: this.nextMessageId++,
       role,
       content,
-      imageUri,
+      imageUri: '',
       time: nowTime(),
       createdAt: Date.now(),
       kind: includeInContext ? 'message' : 'notice',
@@ -171,6 +171,7 @@ export class ChatSession {
       includeInContext,
       thinkingExpanded: false
     }
+    setChatImages(message, typeof image === 'string' ? (image ? [image] : []) : image)
     this.messages = [...this.messages, message]
     return message.id
   }
@@ -182,7 +183,7 @@ export class ChatSession {
           id: message.id,
           role: message.role,
           content,
-          imageUri: message.imageUri,
+          imageUri: message.imageUri, imageUris: message.imageUris,
           time: message.time,
           createdAt: message.createdAt,
           completedAt: message.completedAt,
@@ -210,7 +211,7 @@ export class ChatSession {
           id: message.id,
           role: message.role,
           content: message.content + chunk,
-          imageUri: message.imageUri,
+          imageUri: message.imageUri, imageUris: message.imageUris,
           time: message.time,
           createdAt: message.createdAt,
           completedAt: message.completedAt,
@@ -238,7 +239,7 @@ export class ChatSession {
           id: message.id,
           role: message.role,
           content: message.content,
-          imageUri: message.imageUri,
+          imageUri: message.imageUri, imageUris: message.imageUris,
           time: message.time,
           createdAt: message.createdAt,
           completedAt: message.completedAt,
@@ -334,7 +335,7 @@ export class ChatSession {
     if (systemPrompt.length > 0) turns.push({ role: 'system', content: systemPrompt })
     pairs.forEach((pair: ChatContextPair, index: number) => {
       if (index >= start) {
-        turns.push({ role: 'user', content: pair.question.content, imageUri: pair.question.imageUri })
+        turns.push({ role: 'user', content: pair.question.content, imageUri: pair.question.imageUri, imageUris: pair.question.imageUris })
         turns.push({ role: 'assistant', content: pair.body })
         historyMessageIds.push(pair.question.id, pair.answer.id)
       } else {

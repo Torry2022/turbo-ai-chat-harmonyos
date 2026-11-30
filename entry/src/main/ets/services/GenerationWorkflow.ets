@@ -26,7 +26,7 @@ export interface GenerationWorkflowRequest {
   modelIdentity?: GenerationModelIdentity
   turns: ChatTurn[]
   imageUri: string
-  imagePayload?: ImagePayload
+  imagePayload?: ImagePayload | ImagePayload[]
   maxNewTokens: number
   settings: GenerationSettings
   assistantOutputPrefix: string
@@ -105,7 +105,7 @@ export class GenerationWorkflow {
     try {
       if (request.imageUri.length > 0) {
         callbacks.onStatus('正在读取图片...')
-        const payload: ImagePayload = request.imagePayload ?? await this.imageService.buildImagePayload(request.imageUri)
+        const payload: ImagePayload | ImagePayload[] = request.imagePayload ?? await this.imageService.buildImagePayload(request.imageUri)
         if (callbacks.isStopRequested()) {
           result = {
             text: streamedText,

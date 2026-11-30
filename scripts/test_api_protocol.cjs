@@ -107,8 +107,20 @@ async function request(responses, stream, stopReason, options = {}, extraResult 
       }
     }
     const part = { type: responses ? 'input_image' : 'image_url', image_url: 'data:image/png;base64,AA==' };
+    const urls = ['AA==', 'AQ==', 'Ag==', 'Aw=='].map(value => 'data:image/png;base64,' + value);
+    const pictures = urls.map(image_url => ({ ...part, image_url }));
+    const messages = [
+      { role: 'user', content: pictures.slice(0, 3) },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: pictures.slice(3) }
+    ];
+    for (const stream of [false, true]) {
+      const result = await request(responses, stream, 'eos', responses ? { input: messages } : { messages });
+      assert.equal(result.generated, true);
+      assert.deepEqual(Array.from(result.captured.turns[0].imageUris), urls.slice(0, 3));
+      assert.equal(result.captured.turns[2].imageUri, urls[3]);
+    }
     for (const messages of [
-      [{ role: 'user', content: [part, part] }],
       [{ role: 'assistant', content: [part] }],
       [{ role: 'user', content: [{ ...part, image_url: 'file:///private/image' }] }]
     ]) {

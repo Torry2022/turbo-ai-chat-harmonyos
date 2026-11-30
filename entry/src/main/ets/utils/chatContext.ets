@@ -1,4 +1,4 @@
-import { ChatContextSelection, ChatMessage, ChatTurn, PreparedChatInput } from '../models/ChatTypes'
+import { chatImageUris, ChatContextSelection, ChatMessage, ChatTurn, PreparedChatInput } from '../models/ChatTypes'
 
 interface ContextConfig {
   llm_config?: string
@@ -59,14 +59,17 @@ export async function prepareChatContext(selection: ChatContextSelection, messag
   const systemCount = selection.turns[0].role === 'system' ? 1 : 0
   const pairCount = selection.historyMessageIds.length / 2
   const original = selection.turns
-  const imageTurn = imageInput ? original.findIndex((turn: ChatTurn) => (turn.imageUri ?? '').length > 0) : -1
-  const imagePair = imageTurn >= systemCount && imageTurn < original.length - 1 ?
-    Math.floor((imageTurn - systemCount) / 2) : -1
+  const imagePairs: Set<number> = new Set()
+  if (imageInput) {
+    for (let pair = 0; pair < pairCount; pair++) {
+      if (chatImageUris(original[systemCount + 2 * pair]).length > 0) imagePairs.add(pair)
+    }
+  }
   const candidates = (count: number): ChatTurn[] => {
     const start = pairCount - count
     const turns = original.slice(0, systemCount)
-    if (imagePair >= 0 && imagePair < start) {
-      turns.push(original[systemCount + 2 * imagePair], original[systemCount + 2 * imagePair + 1])
+    for (const pair of imagePairs) {
+      if (pair < start) turns.push(original[systemCount + 2 * pair], original[systemCount + 2 * pair + 1])
     }
     return turns.concat(original.slice(systemCount + 2 * start))
   }
@@ -86,7 +89,10 @@ export async function prepareChatContext(selection: ChatContextSelection, messag
     if (!Number.isSafeInteger(input.inputTokens) || input.inputTokens < 0) {
       throw new Error('未能计算本次输入的 Token 数，请重试')
     }
-    const hasOptionalHistory = count > 0 && !(count === 1 && imagePair === pairCount - 1)
+    let hasOptionalHistory = false
+    for (let pair = pairCount - count; pair < pairCount; pair++) {
+      if (!imagePairs.has(pair)) { hasOptionalHistory = true; break }
+    }
     const limit = Math.min(contextTokens - outputTokens, hasOptionalHistory ? historyInputBudget : contextTokens)
     let fits = input.inputTokens + visualTokens <= limit
     if (fits) low = count
@@ -118,7 +124,7 @@ export async function prepareChatContext(selection: ChatContextSelection, messag
       const removed = new Set<number>()
       selection.historyMessageIds.forEach((id: number, index: number) => {
         const pair = Math.floor(index / 2)
-        if (pair >= pairCount - count || pair === imagePair) kept.push(id)
+        if (pair >= pairCount - count || imagePairs.has(pair)) kept.push(id)
         else removed.add(id)
       })
       messages.forEach((message: ChatMessage) => {

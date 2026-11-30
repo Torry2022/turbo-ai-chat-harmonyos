@@ -139,9 +139,9 @@ export class NativeInferenceService {
     })
   }
 
-  prepareChatInput(turns: ChatTurn[], settings: GenerationSettings, imageInput: boolean, image?: ImagePayload, request?: ChatRequestExecution): Promise<PreparedChatInput> {
+  prepareChatInput(turns: ChatTurn[], settings: GenerationSettings, imageInput: boolean, image?: ImagePayload | ImagePayload[], request?: ChatRequestExecution): Promise<PreparedChatInput> {
     return this.foreground<PreparedChatInput>((): Promise<PreparedChatInput> =>
-      entry.prepareChatInput(turns, settings, imageInput, image?.pixels, image?.width, image?.height), request)
+      entry.prepareChatInput(turns, settings, imageInput && image !== undefined ? (Array.isArray(image) ? image : [image]) : []), request)
   }
 
   generateText(
@@ -169,7 +169,7 @@ export class NativeInferenceService {
 
   generateImage(
     turns: ChatTurn[],
-    image: ImagePayload,
+    image: ImagePayload | ImagePayload[],
     maxNewTokens: number,
     settings: GenerationSettings,
     onChunk: (chunk: string) => void,
@@ -177,9 +177,7 @@ export class NativeInferenceService {
   ): Promise<GenerationResult> {
     return this.generateForeground((): Promise<GenerationResult> => entry.generateImageChatStream(
       turns,
-      image.pixels,
-      image.width,
-      image.height,
+      Array.isArray(image) ? image : [image],
       maxNewTokens,
       settings,
       onChunk

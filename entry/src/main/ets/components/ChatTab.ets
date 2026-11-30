@@ -66,7 +66,7 @@ export struct ChatTab {
       id: message.id,
       role: message.role,
       content: this.viewModel.messageContentForDisplay(message),
-      imageUri: message.imageUri,
+      imageUri: message.imageUri, imageUris: message.imageUris,
       time: message.time,
       includeInContext: message.includeInContext,
       thinkingExpanded: message.thinkingExpanded,
@@ -614,26 +614,32 @@ export struct ChatTab {
           bottom: this.collapsedComposerRegionHeight + 6 })
 
       Column({ space: 6 }) {
-      if (this.viewModel.selectedImageUri.length > 0) {
-        Row() {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            Button({ type: ButtonType.Normal }) {
-              Image(this.viewModel.selectedImageUri.startsWith('/') ? fileUri.getUriFromPath(this.viewModel.selectedImageUri) : this.viewModel.selectedImageUri)
-                .width(80).height(64).objectFit(ImageFit.Cover).borderRadius(8)
-            }.width(80).height(64).padding(0).backgroundColor(Color.Transparent).align(Alignment.BottomStart)
-              .accessibilityText('预览待发送图片').id('composer-image-preview')
-              .onClick(() => this.openImagePreview(this.viewModel.selectedImageUri))
-            Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.model_market_close_icon')).width(16).height(16)
-            }.width(24).height(24)
-              .backgroundColor($r('app.color.button_secondary_background'))
-              .accessibilityText('移除待发送图片').id('composer-image-remove')
-              .onClick(() => {
-                this.inputController.stopEditing()
-                this.viewModel.clearSelectedImage()
-              })
-          }.width(88).height(72)
-        }.width('100%')
+      if (this.viewModel.selectedImageUris.length > 0) {
+        Scroll() {
+          Row({ space: 8 }) {
+            ForEach(this.viewModel.selectedImageUris, (uri: string, index: number) => {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Button({ type: ButtonType.Normal }) {
+                  Image(uri.startsWith('/') ? fileUri.getUriFromPath(uri) : uri)
+                    .width(80).height(64).objectFit(ImageFit.Cover).borderRadius(8)
+                }.width(80).height(64).padding(0).backgroundColor(Color.Transparent).align(Alignment.BottomStart)
+                  .accessibilityText(`预览第 ${index + 1} 张待发送图片`)
+                  .id(index === 0 ? 'composer-image-preview' : `composer-image-preview-${index + 1}`)
+                  .onClick(() => this.openImagePreview(uri))
+                Button({ type: ButtonType.Circle }) {
+                  Image($r('app.media.model_market_close_icon')).width(16).height(16)
+                }.width(24).height(24)
+                  .backgroundColor($r('app.color.button_secondary_background'))
+                  .accessibilityText(`移除第 ${index + 1} 张待发送图片`)
+                  .id(index === 0 ? 'composer-image-remove' : `composer-image-remove-${index + 1}`)
+                  .onClick(() => {
+                    this.inputController.stopEditing()
+                    this.viewModel.clearSelectedImage(index)
+                  })
+              }.width(88).height(72)
+            }, (uri: string, index: number) => `${index}-${uri}`)
+          }
+        }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).align(Alignment.Start)
           .onAreaChange((_oldArea: Area, newArea: Area) => { this.attachmentHeight = Number(newArea.height) })
       }
 
@@ -701,7 +707,7 @@ export struct ChatTab {
                   .width(40)
                   .height(40)
                   .opacity(this.viewModel.speechRecognitionStarting ? 0.45 : 1)
-                  .accessibilityText(this.viewModel.selectedImageUri.length > 0 ? '更换图片' : '添加图片')
+                  .accessibilityText('添加图片')
                   .id('composer-image-add')
                   .onClick(() => {
                     if (!this.viewModel.speechRecognitionStarting) {

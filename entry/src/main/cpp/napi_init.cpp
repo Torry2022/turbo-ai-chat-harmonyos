@@ -39,7 +39,7 @@ struct StreamWork {
     std::vector<MnnLlmRunner::ChatTurn> chatMessages;
     bool useChatMessages = false;
     bool useImage = false;
-    MnnLlmRunner::ImageData image;
+    std::vector<MnnLlmRunner::ImageData> images;
     MnnLlmRunner::SamplingConfig sampling;
     MnnLlmRunner::GenerationResult output;
     std::shared_ptr<std::atomic_bool> titleCancellation;
@@ -61,8 +61,7 @@ struct PrepareChatWork {
     napi_deferred deferred = nullptr;
     std::vector<MnnLlmRunner::ChatTurn> messages;
     int thinkingMode = -1;
-    bool imageInput = false;
-    MnnLlmRunner::ImageData image;
+    std::vector<MnnLlmRunner::ImageData> images;
     MnnLlmRunner::PreparedChatInput output;
     std::string error;
 };
@@ -337,17 +336,19 @@ bool ReadChatMessages(napi_env env, napi_value value, std::vector<MnnLlmRunner::
         std::string role = ReadString(env, roleValue);
         std::string content = ReadString(env, contentValue);
         if (!role.empty() && !content.empty()) {
-            bool hasImage = false;
-            napi_value imageUri = nullptr;
-            bool hasImageUri = false;
-            napi_has_named_property(env, item, "imageUri", &hasImageUri);
-            if (hasImageUri) {
-                napi_get_named_property(env, item, "imageUri", &imageUri);
-                napi_valuetype imageType = napi_undefined;
-                napi_typeof(env, imageUri, &imageType);
-                hasImage = imageType == napi_string && !ReadString(env, imageUri).empty();
+            napi_value uris = nullptr;
+            bool hasUris = false;
+            uint32_t imageCount = 0;
+            napi_get_named_property(env, item, "imageUris", &uris);
+            if (uris != nullptr) napi_is_array(env, uris, &hasUris);
+            if (hasUris) {
+                napi_get_array_length(env, uris, &imageCount);
+            } else {
+                napi_value uri = nullptr;
+                napi_get_named_property(env, item, "imageUri", &uri);
+                if (uri != nullptr && !ReadString(env, uri).empty()) imageCount = 1;
             }
-            messages.push_back({role, content, hasImage});
+            messages.push_back({role, content, imageCount});
         }
     }
 
@@ -361,9 +362,42 @@ bool ReadChatMessages(napi_env env, napi_value value, std::vector<MnnLlmRunner::
 bool ReadRgbaImage(napi_env env, napi_value bufferValue, int32_t width, int32_t height,
     MnnLlmRunner::ImageData& image, std::string& error);
 
+bool ReadImageList(napi_env env, napi_value value, std::vector<MnnLlmRunner::ImageData>& images, std::string& error) {
+    bool isArray = false;
+    uint32_t count = 0;
+    if (value != nullptr) napi_is_array(env, value, &isArray);
+    if (!isArray || napi_get_array_length(env, value, &count) != napi_ok) {
+        error = "expected an array of image payloads";
+        return false;
+    }
+    size_t totalPixels = 0;
+    for (uint32_t index = 0; index < count; ++index) {
+        napi_value item = nullptr, pixels = nullptr, w = nullptr, h = nullptr;
+        int32_t width = 0, height = 0;
+        if (napi_get_element(env, value, index, &item) != napi_ok ||
+            napi_get_named_property(env, item, "pixels", &pixels) != napi_ok ||
+            napi_get_named_property(env, item, "width", &w) != napi_ok ||
+            napi_get_named_property(env, item, "height", &h) != napi_ok ||
+            napi_get_value_int32(env, w, &width) != napi_ok ||
+            napi_get_value_int32(env, h, &height) != napi_ok || width <= 0 || height <= 0) {
+            error = "invalid image payload";
+            return false;
+        }
+        totalPixels += static_cast<size_t>(width) * static_cast<size_t>(height);
+        if (totalPixels > 8 * 640000) {
+            error = "total image pixels exceed the request budget";
+            return false;
+        }
+        MnnLlmRunner::ImageData image;
+        if (!ReadRgbaImage(env, pixels, width, height, image, error)) return false;
+        images.push_back(std::move(image));
+    }
+    return true;
+}
+
 napi_value PrepareChatInput(napi_env env, napi_callback_info info) {
-    size_t argc = 6;
-    napi_value args[6] = {nullptr};
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     auto work = std::make_unique<PrepareChatWork>();
     if (argc == 0 || !ReadChatMessages(env, args[0], work->messages, work->error)) {
@@ -371,16 +405,9 @@ napi_value PrepareChatInput(napi_env env, napi_callback_info info) {
         return nullptr;
     }
     work->thinkingMode = ReadSamplingConfig(env, args, argc, argc, 0, 1).thinkingMode;
-    if (argc > 2) napi_get_value_bool(env, args[2], &work->imageInput);
-    if (work->imageInput && argc >= 6) {
-        int32_t width = 0;
-        int32_t height = 0;
-        napi_get_value_int32(env, args[4], &width);
-        napi_get_value_int32(env, args[5], &height);
-        if (!ReadRgbaImage(env, args[3], width, height, work->image, work->error)) {
-            napi_throw_error(env, nullptr, work->error.c_str());
-            return nullptr;
-        }
+    if (argc >= 3 && !ReadImageList(env, args[2], work->images, work->error)) {
+        napi_throw_error(env, nullptr, work->error.c_str());
+        return nullptr;
     }
     napi_value promise = nullptr;
     napi_create_promise(env, &work->deferred, &promise);
@@ -390,7 +417,7 @@ napi_value PrepareChatInput(napi_env env, napi_callback_info info) {
             auto* work = static_cast<PrepareChatWork*>(data);
             try {
                 work->output = g_runner.prepareChatInput(work->messages, work->thinkingMode,
-                    work->imageInput, work->error, work->image.rgb.empty() ? nullptr : &work->image);
+                    work->images, work->error);
             } catch (const std::exception& error) {
                 work->error = error.what();
             }
@@ -930,21 +957,12 @@ napi_value GenerateChatStream(napi_env env, napi_callback_info info) {
 }
 
 napi_value GenerateImageChatStream(napi_env env, napi_callback_info info) {
-    size_t argc = 7;
-    napi_value args[7] = {nullptr};
+    size_t argc = 5;
+    napi_value args[5] = {nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-    if (argc < 1 || args[0] == nullptr) {
-        napi_throw_error(env, nullptr, "generateImageChatStream requires chat messages");
-        return nullptr;
-    }
-    if (argc < 4 || args[1] == nullptr || args[2] == nullptr || args[3] == nullptr) {
-        napi_throw_error(env, nullptr, "generateImageChatStream requires image buffer, width and height");
-        return nullptr;
-    }
-    size_t callbackIndex = argc >= 7 && args[6] != nullptr ? 6 : 5;
-    if (argc <= callbackIndex || args[callbackIndex] == nullptr) {
-        napi_throw_error(env, nullptr, "generateImageChatStream requires an onChunk callback");
+    const size_t callbackIndex = 4;
+    if (argc < 5) {
+        napi_throw_error(env, nullptr, "generateImageChatStream requires messages, image payloads and a callback");
         return nullptr;
     }
 
@@ -959,7 +977,7 @@ napi_value GenerateImageChatStream(napi_env env, napi_callback_info info) {
     streamWork->env = env;
     streamWork->useChatMessages = true;
     streamWork->useImage = true;
-    streamWork->sampling = ReadSamplingConfig(env, args, argc, 4, 64, callbackIndex == 6 ? 5 : argc);
+    streamWork->sampling = ReadSamplingConfig(env, args, argc, 2, 64, 3);
 
     std::string readError;
     if (!ReadChatMessages(env, args[0], streamWork->chatMessages, readError)) {
@@ -968,11 +986,8 @@ napi_value GenerateImageChatStream(napi_env env, napi_callback_info info) {
         return nullptr;
     }
 
-    int32_t width = 0;
-    int32_t height = 0;
-    napi_get_value_int32(env, args[2], &width);
-    napi_get_value_int32(env, args[3], &height);
-    if (!ReadRgbaImage(env, args[1], width, height, streamWork->image, readError)) {
+    if (!ReadImageList(env, args[1], streamWork->images, readError) || streamWork->images.empty()) {
+        if (readError.empty()) readError = "image payloads are empty";
         delete streamWork;
         napi_throw_error(env, nullptr, readError.c_str());
         return nullptr;
@@ -1004,7 +1019,7 @@ napi_value GenerateImageChatStream(napi_env env, napi_callback_info info) {
             auto* work = static_cast<StreamWork*>(data);
             work->output = g_runner.generateImageChatStreaming(
                 work->chatMessages,
-                work->image,
+                work->images,
                 work->sampling,
                 [work](const std::string& chunk) {
                     if (chunk.empty()) {

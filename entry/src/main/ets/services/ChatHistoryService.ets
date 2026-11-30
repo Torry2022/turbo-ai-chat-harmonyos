@@ -1,6 +1,6 @@
 import fs from '@ohos.file.fs'
 import { util } from '@kit.ArkTS'
-import { ChatAnswerVersion, ChatMessage } from '../models/ChatTypes'
+import { ChatAnswerVersion, chatImageUris, setChatImages, ChatMessage } from '../models/ChatTypes'
 import { ChatConversation, ChatConversationOrigin, ChatConversationSummary, ChatHistoryIndex, ChatHistorySearchResult } from '../models/ChatHistoryTypes'
 import { parseAssistantText } from '../utils/thinking'
 import { conversationTitleSignature } from './ConversationTitleService'
@@ -78,23 +78,30 @@ export class ChatHistoryService {
           record.messages = record.messages.slice(0, end + 1)
         }
         for (const message of record.messages) {
-          if (!message.imageUri) continue
-          const relative = `images/${index}-${message.id}`
-          let source: fs.File | undefined = undefined
-          try {
-            source = fs.openSync(message.imageUri, fs.OpenMode.READ_ONLY)
-            await fs.copyFile(source.fd, `${directory}/${relative}`)
-          } catch (_) {
-            throw new Error('有图片暂时无法读取，请恢复图片后重试')
-          } finally {
-            if (source !== undefined) fs.closeSync(source)
+          const images = chatImageUris(message)
+          const paths: string[] = []
+          for (let position = 0; position < images.length; position++) {
+            const relative = `images/${index}-${message.id}${position === 0 ? '' : '-' + position}`
+            let source: fs.File | undefined = undefined
+            try {
+              source = fs.openSync(images[position], fs.OpenMode.READ_ONLY)
+              await fs.copyFile(source.fd, `${directory}/${relative}`)
+            } catch (_) {
+              throw new Error('有图片暂时无法读取，请恢复图片后重试')
+            } finally {
+              if (source !== undefined) fs.closeSync(source)
+            }
+            paths.push(relative)
           }
-          message.imageUri = relative
+          setChatImages(message, paths)
           message.imageUnavailable = false
         }
         records.push(record)
       }
-      return { format: 'turbo-ai-chat-history', version: 1, createdAt: Date.now(), conversations: records }
+      const hasMultipleImages = records.some((record: ChatConversation) =>
+        record.messages.some((message: ChatMessage) => chatImageUris(message).length > 1))
+      return { format: 'turbo-ai-chat-history', version: hasMultipleImages ? 2 : 1,
+        createdAt: Date.now(), conversations: records }
     })
   }
 
@@ -113,8 +120,8 @@ export class ChatHistoryService {
       const records = this.validateArchive(JSON.stringify(archive)).conversations
       for (const record of records) {
         for (const message of record.messages) {
-          if (message.imageUri && !(await fs.stat(`${directory}/${message.imageUri}`)).isFile()) {
-            throw new Error('备份中的图片不完整')
+          for (const image of chatImageUris(message)) {
+            if (!(await fs.stat(`${directory}/${image}`)).isFile()) throw new Error('备份中的图片不完整')
           }
         }
       }
@@ -141,10 +148,14 @@ export class ChatHistoryService {
           }
           await this.ensureDirectory(this.directory(record.id))
           for (const message of record.messages) {
-            if (!message.imageUri) continue
-            const target = `${this.directory(record.id)}/image-${message.id}`
-            await fs.copyFile(`${directory}/${message.imageUri}`, target)
-            message.imageUri = target
+            const images = chatImageUris(message)
+            const paths: string[] = []
+            for (let position = 0; position < images.length; position++) {
+              const target = `${this.directory(record.id)}/image-${message.id}${position === 0 ? '' : '-' + position}`
+              await fs.copyFile(`${directory}/${images[position]}`, target)
+              paths.push(target)
+            }
+            setChatImages(message, paths)
             message.imageUnavailable = false
           }
           await this.atomicWrite(`${this.directory(record.id)}/conversation.json`, JSON.stringify(record))
@@ -278,28 +289,35 @@ export class ChatHistoryService {
       const directory = this.directory(snapshot.id)
       await this.ensureDirectory(directory)
       for (const message of snapshot.messages) {
-        if (!message.imageUri) continue
-        const destination = `${directory}/image-${message.id}`
-        if (message.imageUri === destination) continue
-        const temporaryImage = `${destination}.tmp`
-        let source: fs.File | undefined = undefined
-        try {
-          if (!await this.exists(destination)) {
-            source = fs.openSync(message.imageUri, fs.OpenMode.READ_ONLY)
-            await fs.copyFile(source.fd, temporaryImage)
-            await fs.rename(temporaryImage, destination)
+        const images = chatImageUris(message)
+        if (images.length === 0) continue
+        const paths: string[] = []
+        for (let position = 0; position < images.length; position++) {
+          const destination = `${directory}/image-${message.id}${position === 0 ? '' : '-' + position}`
+          if (images[position] === destination) {
+            paths.push(destination)
+            continue
           }
-          message.imageUri = destination
-          message.imageUnavailable = false
-        } catch (_) {
-          message.imageUri = ''
-          message.imageUnavailable = true
-          attachmentFailed = true
-          this.onAttachmentError()
-          try { if (await this.exists(temporaryImage)) await fs.unlink(temporaryImage) } catch (_) {}
-        } finally {
-          if (source) fs.closeSync(source)
+          const temporaryImage = `${destination}.tmp`
+          let source: fs.File | undefined = undefined
+          try {
+            if (!await this.exists(destination)) {
+              source = fs.openSync(images[position], fs.OpenMode.READ_ONLY)
+              await fs.copyFile(source.fd, temporaryImage)
+              await fs.rename(temporaryImage, destination)
+            }
+            paths.push(destination)
+          } catch (_) {
+            attachmentFailed = true
+            this.onAttachmentError()
+            try { if (await this.exists(temporaryImage)) await fs.unlink(temporaryImage) } catch (_) {}
+            break
+          } finally {
+            if (source) fs.closeSync(source)
+          }
         }
+        message.imageUnavailable = paths.length !== images.length
+        setChatImages(message, message.imageUnavailable ? [] : paths)
       }
       await this.atomicWrite(`${directory}/conversation.json`, JSON.stringify(snapshot))
       this.upsertSummary(snapshot)
@@ -409,7 +427,10 @@ export class ChatHistoryService {
     }
     record.messages.forEach((message: ChatMessage) => {
       if (!Number.isInteger(message.id) || message.id < 1 || typeof message.content !== 'string' ||
-        typeof message.role !== 'string' || typeof message.imageUri !== 'string') {
+        typeof message.role !== 'string' || typeof message.imageUri !== 'string' ||
+        (message.imageUris !== undefined && (!Array.isArray(message.imageUris) ||
+          message.imageUris.some((uri: string) => typeof uri !== 'string' || uri.length === 0) ||
+          message.imageUris[0] !== message.imageUri))) {
         throw new Error('历史消息格式不兼容')
       }
       if (message.answerVersions !== undefined) {
@@ -476,16 +497,16 @@ export class ChatHistoryService {
 
   private async pruneAttachments(record: ChatConversation): Promise<void> {
     const directory = this.directory(record.id)
-    const keep: Set<string> = new Set(record.messages.map((message: ChatMessage) => message.imageUri))
+    const keep: Set<string> = new Set(record.messages.flatMap((message: ChatMessage) => chatImageUris(message)))
     const backupPath = `${directory}/conversation.json.bak`
     if (await this.exists(backupPath)) {
       let backup: ChatConversation
       try { backup = this.parseRecord(await fs.readText(backupPath), record.id) } catch (_) { return }
-      backup.messages.forEach((message: ChatMessage) => { keep.add(message.imageUri) })
+      backup.messages.forEach((message: ChatMessage) => { chatImageUris(message).forEach((uri: string) => { keep.add(uri) }) })
     }
     for (const name of await fs.listFile(directory)) {
       const path = `${directory}/${name}`
-      if (/^image-[1-9][0-9]*$/.test(name) && !keep.has(path)) await fs.unlink(path)
+      if (/^image-[1-9][0-9]*(?:-[0-9]+)?$/.test(name) && !keep.has(path)) await fs.unlink(path)
     }
   }
 

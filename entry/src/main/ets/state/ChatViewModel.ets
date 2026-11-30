@@ -27,7 +27,7 @@ import statvfs from '@ohos.file.statvfs'
 import { LocalModelBenchmark, LocalBenchmarkRecord, LocalBenchmarkResult } from '../services/LocalModelBenchmark'
 import { ModelLoadAttempt, ModelLoadDiagnostics, modelLoadDiagnosticText } from '../services/ModelLoadDiagnostics'
 import cryptoFramework from '@ohos.security.cryptoFramework'
-import { ChatContextSnapshot, ChatMessage, ChatTurn, ImagePayload, GenerationResult, GenerationSettings, PerfMetrics } from '../models/ChatTypes'
+import { chatImageUris, setChatImages, ChatContextSnapshot, ChatMessage, ChatTurn, ImagePayload, GenerationResult, GenerationSettings, PerfMetrics } from '../models/ChatTypes'
 import { chatContextWindowTokens, declaredContextTokens, modelMetadataFilename, prepareChatContext, PreparedChatContext } from '../utils/chatContext'
 import { ImportedModelDraft } from '../models/ImportedModelTypes'
 import {
@@ -112,7 +112,10 @@ interface ModelDownloadCompletion {
 export class ChatViewModel {
   messages: ChatMessage[] = []
   inputText: string = ''
-  selectedImageUri: string = ''
+  selectedImageUris: string[] = []
+
+  get selectedImageUri(): string { return this.selectedImageUris[0] ?? '' }
+  set selectedImageUri(uri: string) { this.selectedImageUris = uri ? [uri] : [] }
   busy: boolean = false
   generating: boolean = false
   generationStopping: boolean = false
@@ -2028,8 +2031,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       item.directoryName.toLowerCase() === profile.directoryName.toLowerCase())?.id ?? ''
   }
 
-  clearSelectedImage(): void {
-    this.selectedImageUri = ''
+  clearSelectedImage(index: number = -1): void {
+    this.selectedImageUris = index < 0 ? [] : this.selectedImageUris.filter((_uri: string, i: number) => i !== index)
     this.notify()
   }
 
@@ -2127,7 +2130,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       return false
     }
     if (skipConfirmation) this.rememberEditConfirmationChoice()
-    await this.generateChatMessage(text, question.imageUri, question.id, false, true)
+    await this.generateChatMessage(text, chatImageUris(question), question.id, false, true)
     return true
   }
 
@@ -2144,7 +2147,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.toastCallback('原问题的图片无法读取，暂不能重新生成')
       return
     }
-    await this.generateChatMessage(question.content, question.imageUri, question.id, false)
+    await this.generateChatMessage(question.content, chatImageUris(question), question.id, false)
   }
 
   selectAnswerVersion(messageId: number, index: number): void {
@@ -2545,14 +2548,14 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     conversation.updatedAt = this.session.messages.reduce((latest: number, message: ChatMessage) =>
       Math.max(latest, message.completedAt ?? message.createdAt ?? 0), conversation.updatedAt)
     const imageUris: Map<number, string> = new Map()
-    conversation.messages.forEach((message: ChatMessage) => { imageUris.set(message.id, message.imageUri) })
+    conversation.messages.forEach((message: ChatMessage) => { imageUris.set(message.id, JSON.stringify(chatImageUris(message))) })
     try {
       const saved = await this.historyService.save(conversation)
       if (this.activeConversationId === saved.id) {
         saved.messages.forEach((message: ChatMessage) => {
           const current = this.session.messages.find((item: ChatMessage) => item.id === message.id)
-          if (current && current.imageUri === imageUris.get(message.id)) {
-            current.imageUri = message.imageUri
+          if (current && JSON.stringify(chatImageUris(current)) === imageUris.get(message.id)) {
+            setChatImages(current, chatImageUris(message))
             current.imageUnavailable = message.imageUnavailable
           }
         })
@@ -3564,9 +3567,10 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       return
     }
 
-    this.imageService.pickImage().then((uri: string | undefined) => {
-      if (uri !== undefined && uri.length > 0) {
-        this.selectedImageUri = uri
+    const conversationId = this.activeConversationId
+    this.imageService.pickImages(50).then((uris: string[]) => {
+      if (uris.length > 0 && this.activeConversationId === conversationId) {
+        this.selectedImageUris = this.selectedImageUris.concat(uris)
         this.notify()
       }
     }).catch((err: Error) => {
@@ -3576,10 +3580,10 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   async sendMessage(): Promise<void> {
-    await this.generateChatMessage(this.inputText.trim(), this.selectedImageUri, 0, true)
+    await this.generateChatMessage(this.inputText.trim(), this.selectedImageUris, 0, true)
   }
 
-  private async generateChatMessage(text: string, attachedImage: string, replacingQuestionId: number,
+  private async generateChatMessage(text: string, attachedImages: string[], replacingQuestionId: number,
     consumeInput: boolean, editQuestion: boolean = false): Promise<void> {
     if (!this.historyReady || this.historyBusy) return
     if (this.rejectWhileModelScanning()) {
@@ -3592,7 +3596,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const question = editQuestion ? this.session.messages.find((message: ChatMessage) =>
       message.id === replacingQuestionId && message.role === 'user' && message.kind !== 'notice') : this.session.lastQuestion()
     if (replacingQuestionId > 0 && question?.id !== replacingQuestionId) return
-    if (attachedImage.length > 0 && !this.currentModel().supportsImage) {
+    if (attachedImages.length > 0 && !this.currentModel().supportsImage) {
       this.setStatus(`${this.currentModel().shortName} 不支持图片输入，请清除图片后发送。`, 'warning')
       this.notify()
       return
@@ -3608,13 +3612,9 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const maxNewTokens = this.maxNewTokens
     const selection = this.session.composeContext(requestModel.systemPrompt, text,
       undefined, replacingQuestionId)
-    selection.turns[selection.turns.length - 1].imageUri = attachedImage
-    const images = selection.turns.filter((turn: ChatTurn) => (turn.imageUri ?? '').length > 0)
-    if (images.length > 1) {
-      this.toastCallback('当前每次请求支持一张图片，请新建对话后发送另一张图片')
-      return
-    }
-    const contextImage = images[0]?.imageUri ?? ''
+    setChatImages(selection.turns[selection.turns.length - 1], attachedImages)
+    const images: string[] = selection.turns.flatMap((turn: ChatTurn) => chatImageUris(turn))
+    const contextImage = images[0] ?? ''
     if (contextImage.length > 0 && !requestModel.supportsImage) {
       this.toastCallback('当前对话包含图片，请切换到支持图片的模型')
       return
@@ -3626,13 +3626,14 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.notify()
     let prepared: PreparedChatContext
     let execution: ChatRequestExecution | undefined
-    let imagePayload: ImagePayload | undefined = undefined
+    let imagePayload: ImagePayload[] | undefined = undefined
     try {
       execution = await this.nativeService.beginChatRequest()
-      if (contextImage.length > 0) imagePayload = await this.imageService.buildImagePayload(contextImage)
+      if (contextImage.length > 0) imagePayload = await this.imageService.buildChatImages(images, (uri: string) => Promise.resolve(uri),
+          () => this.generationStopping || requestSerial !== this.chatRequestSerial)
       prepared = await prepareChatContext(selection, this.session.messages, maxNewTokens, contextImage.length > 0,
         (turns: ChatTurn[]) => this.nativeService.prepareChatInput(turns, settings,
-          turns.some((turn: ChatTurn) => (turn.imageUri ?? '').length > 0), imagePayload, execution), deviceInfo.deviceType === 'phone',
+          images.length > 0, imagePayload, execution), deviceInfo.deviceType === 'phone',
         (turns: ChatTurn[]) => this.nativeService.prepareChatInput(turns, settings, false, undefined, execution),
         () => this.generationStopping || requestSerial !== this.chatRequestSerial)
       if (requestSerial !== this.chatRequestSerial) { execution?.release(); return }
@@ -3669,7 +3670,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       if (editQuestion) question.content = text
       this.session.messages = [...this.session.messages, question]
     } else {
-      this.session.appendMessage('user', text, attachedImage)
+      this.session.appendMessage('user', text, attachedImages)
     }
     let assistantId: number
     if (previousAnswer !== undefined) {
@@ -3958,16 +3959,15 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     onChunk: (chunk: string) => void): Promise<GenerationResult> {
     const execution = await this.nativeService.beginChatRequest()
     try {
-      const images = request.turns.filter((turn: ChatTurn) => (turn.imageUri ?? '').length > 0)
+      const images: string[] = request.turns.flatMap((turn: ChatTurn) => chatImageUris(turn))
       if (images.length === 0) {
         return await this.nativeService.generateText(request.turns, request.maxNewTokens, request.settings, onChunk, execution)
       }
       if (!this.currentModel().supportsImage) throw invalidImageError('当前模型不支持图片输入。')
-      let imageUri = images[0].imageUri ?? ''
-      if (/^https?:\/\//i.test(imageUri)) {
-        imageUri = await downloadApiImage(imageUri, (): boolean => this.generationStopping)
-      }
-      const payload = await this.imageService.buildImagePayload(imageUri)
+      const payload = await this.imageService.buildChatImages(images,
+        (uri: string): Promise<string> => /^https?:\/\//i.test(uri) ?
+          downloadApiImage(uri, () => this.generationStopping) : Promise.resolve(uri),
+        () => this.generationStopping)
       if (this.generationStopping) return { text: '', generatedTokens: 0, stopReason: 'user_stop' }
       const prepared = await this.nativeService.prepareChatInput(request.turns, request.settings, true, payload, execution)
       const capacity = declaredContextTokens(prepared.modelConfig)

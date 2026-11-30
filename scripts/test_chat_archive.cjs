@@ -14,7 +14,7 @@ function load(name) {
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020
   }}).outputText, { module, exports: module.exports, Uint8Array, DataView,
-    require: name => load(name.replace('./', '')) });
+    require: name => load(name.startsWith('./') ? name.slice(2) : name) });
   modules.set(name, module.exports);
   return module.exports;
 }
@@ -42,7 +42,7 @@ with zipfile.ZipFile(sys.argv[1], 'w', compression=zipfile.ZIP_DEFLATED) as arch
   return fs.readFileSync(target);
 }
 try {
-  assert.equal(inspect(zip(['manifest.json', 'images/0-1'])), 14);
+  assert.equal(inspect(zip(['manifest.json', 'images/0-1', 'images/0-1-1'])), 21);
   assert.equal(inspect(zip(['backup/', 'backup/manifest.json', 'backup/images/0-1'])), 21);
   for (const names of [
     ['manifest.json', '../outside'], ['manifest.json', '/absolute'],

@@ -193,35 +193,51 @@ void DumpRawPromptDebug(
     dump << "=== END ===\n";
 }
 
-MultimodalPrompt MakeImagePrompt(const std::string& text, const MnnLlmRunner::ImageData& image) {
-    auto tensor = MNN::Express::_Input({image.height, image.width, 3}, MNN::Express::NHWC, halide_type_of<uint8_t>());
-    auto* data = tensor->writeMap<uint8_t>();
-    if (data == nullptr) throw std::runtime_error("failed to map image tensor");
-    std::copy(image.rgb.begin(), image.rgb.end(), data);
+std::string ImageKey(size_t index) {
+    return "image_" + std::to_string(index);
+}
+
+MultimodalPrompt MakeImagePrompt(const std::string& text, const std::vector<MnnLlmRunner::ImageData>& images) {
     MultimodalPrompt prompt;
     prompt.prompt_template = text;
-    PromptImagePart part;
-    part.image_data = tensor;
-    part.width = 0;
-    part.height = 0;
-    prompt.images["image_0"] = part;
+    for (size_t index = 0; index < images.size(); ++index) {
+        const auto& image = images[index];
+        auto tensor = MNN::Express::_Input({image.height, image.width, 3}, MNN::Express::NHWC, halide_type_of<uint8_t>());
+        auto* data = tensor->writeMap<uint8_t>();
+        if (data == nullptr) throw std::runtime_error("failed to map image tensor");
+        std::copy(image.rgb.begin(), image.rgb.end(), data);
+        PromptImagePart part{};
+        part.image_data = tensor;
+        prompt.images.emplace(ImageKey(index), part);
+    }
     return prompt;
 }
 
-std::string ImagePromptForTurns(Llm* llm, const std::vector<MnnLlmRunner::ChatTurn>& messages) {
+std::string ImagePromptForTurns(Llm* llm, const std::vector<MnnLlmRunner::ChatTurn>& messages, size_t imageCount) {
     MNN::Transformer::ChatMessages turns;
-    bool hasImage = false;
+    size_t index = 0;
     for (const auto& message : messages) {
         if (message.role.empty() || message.content.empty()) continue;
-        std::string content = message.content;
-        if (message.hasImage && message.role == "user") {
-            if (hasImage) return {};
-            content = "<img>image_0</img>\n" + content;
-            hasImage = true;
+        std::string content;
+        if (message.imageCount && message.role != "user") return {};
+        for (size_t i = 0; i < message.imageCount; ++i) {
+            content += "<img>" + ImageKey(index++) + "</img>\n";
         }
-        turns.emplace_back(message.role, content);
+        content += message.content;
+        turns.emplace_back(message.role, std::move(content));
     }
-    return hasImage ? llm->apply_chat_template(turns) : std::string();
+    if (index != imageCount) return {};
+    const auto prompt = llm->apply_chat_template(turns);
+    // A template must preserve each attachment, once and in order.
+    size_t cursor = 0;
+    for (size_t i = 0; i < imageCount; ++i) {
+        const auto marker = "<img>" + ImageKey(i) + "</img>";
+        cursor = prompt.find("<img>", cursor);
+        if (cursor == std::string::npos || prompt.compare(cursor, marker.size(), marker) != 0) return {};
+        cursor += marker.size();
+    }
+    if (prompt.find("<img>", cursor) != std::string::npos || prompt.find("<audio>") != std::string::npos) return {};
+    return prompt;
 }
 
 int ResolveGeneratedTokens(Llm* llm, const std::string& text, int maxNewTokens, int removedStopTokens) {
@@ -313,7 +329,7 @@ bool MnnLlmRunner::load(
     kvCachePromptTokens_.clear();
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     error.clear();
     stopRequested_.store(false);
 
@@ -355,11 +371,11 @@ bool MnnLlmRunner::load(
 }
 
 MnnLlmRunner::PreparedChatInput MnnLlmRunner::prepareChatInput(
-    const std::vector<ChatTurn>& messages, int thinkingMode, bool imageInput, std::string& error, const ImageData* image) {
+    const std::vector<ChatTurn>& messages, int thinkingMode, const std::vector<ImageData>& images, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     error.clear();
     stopRequested_.store(false);
     PreparedChatInput result;
@@ -369,15 +385,15 @@ MnnLlmRunner::PreparedChatInput MnnLlmRunner::prepareChatInput(
     }
     ScopedThinkingTemplate thinkingTemplate(llm_.get(), thinkingMode);
     result.modelConfig = llm_->dump_config();
-    if (imageInput) {
-        result.prompt = ImagePromptForTurns(llm_.get(), messages);
-        if (image != nullptr && !result.prompt.empty()) {
+    if (!images.empty()) {
+        result.prompt = ImagePromptForTurns(llm_.get(), messages, images.size());
+        if (!result.prompt.empty()) {
             kvCacheScope_.clear();
             ResetForGeneration(llm_.get());
-            preparedImageTokens_ = llm_->tokenizer_encode(MakeImagePrompt(result.prompt, *image));
+            preparedImageTokens_ = llm_->tokenizer_encode(MakeImagePrompt(result.prompt, images));
             result.inputTokens = static_cast<int>(preparedImageTokens_.size());
             preparedImagePrompt_ = result.prompt;
-            preparedImage_ = *image;
+            preparedImages_ = images;
             preparedImageThinkingMode_ = thinkingMode;
             preparedVisionUs_ = llm_->getContext()->vision_us;
         }
@@ -389,11 +405,11 @@ MnnLlmRunner::PreparedChatInput MnnLlmRunner::prepareChatInput(
         if (!usable.empty()) result.prompt = llm_->apply_chat_template(usable);
         if (!result.prompt.empty()) result.inputTokens = static_cast<int>(llm_->tokenizer_encode(result.prompt).size());
     }
-    if (result.prompt.empty() || (!imageInput && result.inputTokens <= 0)) error = "model produced an empty input";
+    if (result.prompt.empty() || result.inputTokens <= 0) error = "model produced an empty input";
     if (stopRequested_.load()) {
         preparedImagePrompt_.clear();
         preparedImageTokens_ = {};
-        preparedImage_ = {};
+        preparedImages_.clear();
     }
     return result;
 }
@@ -402,7 +418,7 @@ std::string MnnLlmRunner::generate(const std::string& prompt, const SamplingConf
     std::lock_guard<std::mutex> lock(mutex_);
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     error.clear();
 
     if (!llm_) {
@@ -431,7 +447,7 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateStreaming(
     std::lock_guard<std::mutex> lock(mutex_);
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     error.clear();
 
     if (!llm_) {
@@ -478,7 +494,7 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateRawPromptStreaming(
     std::lock_guard<std::mutex> lock(mutex_);
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     error.clear();
 
     if (!llm_) {
@@ -568,7 +584,7 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateChatStreaming(
     std::lock_guard<std::mutex> lock(mutex_);
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     error.clear();
     if (cancellation != nullptr && cancellation->load()) {
         GenerationResult cancelled;
@@ -664,7 +680,7 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateChatStreaming(
 
 MnnLlmRunner::GenerationResult MnnLlmRunner::generateImageChatStreaming(
     const std::vector<ChatTurn>& messages,
-    const ImageData& image,
+    const std::vector<ImageData>& images,
     const SamplingConfig& sampling,
     const std::function<void(const std::string&)>& onChunk,
     std::string& error) {
@@ -679,7 +695,7 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateImageChatStreaming(
         error = "chat messages are empty";
         return {};
     }
-    if (image.width <= 0 || image.height <= 0 || image.rgb.size() != static_cast<size_t>(image.width * image.height * 3)) {
+    if (images.empty()) {
         error = "invalid image payload";
         return {};
     }
@@ -689,18 +705,21 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateImageChatStreaming(
     }
 
     ScopedThinkingTemplate thinkingTemplate(llm_.get(), sampling.thinkingMode);
-    const std::string imagePrompt = ImagePromptForTurns(llm_.get(), messages);
+    const std::string imagePrompt = ImagePromptForTurns(llm_.get(), messages, images.size());
     if (imagePrompt.empty()) {
         error = "chat messages contain no user content";
         return {};
     }
 
     const bool reusePrepared = imagePrompt == preparedImagePrompt_ &&
-        sampling.thinkingMode == preparedImageThinkingMode_ && image.width == preparedImage_.width &&
-        image.height == preparedImage_.height && image.rgb == preparedImage_.rgb && !preparedImageTokens_.empty();
+        sampling.thinkingMode == preparedImageThinkingMode_ && !preparedImageTokens_.empty() &&
+        std::equal(images.begin(), images.end(), preparedImages_.begin(), preparedImages_.end(),
+            [](const ImageData& left, const ImageData& right) {
+                return left.width == right.width && left.height == right.height && left.rgb == right.rgb;
+            });
     auto inputIds = reusePrepared ? std::move(preparedImageTokens_) : std::vector<int>();
     preparedImagePrompt_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
 
     stopRequested_.store(false);
     ChunkStreamBuffer buffer(onChunk, [this]() {
@@ -719,7 +738,7 @@ MnnLlmRunner::GenerationResult MnnLlmRunner::generateImageChatStreaming(
     try {
         // The full conversation is already templated. Encoding directly avoids
         // wrapping it in another user turn through response(MultimodalPrompt).
-        if (!reusePrepared) inputIds = llm_->tokenizer_encode(MakeImagePrompt(imagePrompt, image));
+        if (!reusePrepared) inputIds = llm_->tokenizer_encode(MakeImagePrompt(imagePrompt, images));
         if (stopRequested_.load()) {
             GenerationResult stopped;
             stopped.stopReason = "user_stop";
@@ -753,7 +772,7 @@ void MnnLlmRunner::requestStop() {
     if (lock.owns_lock()) {
         preparedImagePrompt_.clear();
         preparedImageTokens_ = {};
-        preparedImage_ = {};
+        preparedImages_.clear();
     }
 }
 
@@ -762,7 +781,7 @@ void MnnLlmRunner::reset() {
     stopRequested_.store(false);
     preparedImagePrompt_.clear();
     preparedImageTokens_.clear();
-    preparedImage_ = {};
+    preparedImages_.clear();
     kvCacheScope_.clear();
     kvCachePromptTokens_ = {};
     kvReuseSupported_ = false;
