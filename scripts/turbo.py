@@ -14,6 +14,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+import uuid
 
 CONTROL_PORT = 17647
 BUNDLE = "com.torry.turbochat"
@@ -136,19 +137,57 @@ def model_fields(args):
             if getattr(args, name, None) is not None}
 
 
+def require_import_support(device, model_type):
+    if model_type == "chat":
+        return
+    if f"model_import_{model_type}" not in device.command("status").get("features", []):
+        raise CommandError("unsupported_import", f"The installed app does not support {model_type} imports.")
+
+
+def model_scan(args, device):
+    require_import_support(device, args.type)
+    return device.command("model.scan", type=args.type)
+
+
 def model_import(args, device):
+    if args.directory.expanduser().is_symlink():
+        raise CommandError("invalid_directory", "Select the model folder itself.")
     directory = args.directory.expanduser().resolve()
     name = directory.name
-    if not directory.is_dir() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", name) or ".." in name:
+    if name == "tmp" or not directory.is_dir() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", name) or ".." in name:
         raise CommandError("invalid_directory", "Choose a model folder with a safe directory name.")
-    if any(entry.is_symlink() for entry in directory.rglob("*")):
+    require_import_support(device, args.type)
+    entries = list(directory.rglob("*"))
+    if any(entry.is_symlink() for entry in entries):
         raise CommandError("invalid_directory", "Use a model directory without symbolic links.")
-    device.command("model.prepare", directory=name)
-    output = hdc("-t", device.target, "file", "send", "-b", BUNDLE, name, IMPORT_ROOT,
-                 cwd=directory.parent, timeout=3600)
-    if "FileTransfer finish" not in output:
-        raise CommandError("transfer_failed", "HDC did not confirm the model file transfer.")
-    result = device.command("model.scan", directory=name)
+    files = [entry for entry in entries if entry.is_file()]
+    if not files:
+        raise CommandError("invalid_directory", "The model directory is empty.")
+    total_bytes = sum(entry.stat().st_size for entry in files)
+    transfer = uuid.uuid4().hex
+    fields = {"directory": name, "type": args.type, "transfer": transfer}
+    prepared = device.command("model.prepare", **fields)
+    destination = prepared.get("directory")
+    root = {"chat": "model-imports", "embedding": "embedding-models",
+            "decision": "decision-models", "rerank": "rerank-models"}[args.type]
+    staged = bool(destination and destination.endswith(f"/{root}/tmp/{transfer}"))
+    if not staged:
+        if args.type != "chat" or destination:
+            raise CommandError("unsupported_import", "Update Turbo on the device to import this model type.")
+        destination = IMPORT_ROOT
+        fields.pop("transfer")
+    try:
+        output = hdc("-t", device.target, "file", "send", "-b", BUNDLE, name, destination.rstrip("/") + "/",
+                     cwd=directory.parent, timeout=3600)
+        if "FileTransfer finish" not in output:
+            raise CommandError("transfer_failed", "HDC did not confirm the model file transfer.")
+        result = device.command("model.scan", fileCount=len(files), totalBytes=total_bytes, **fields)
+    finally:
+        if staged:
+            try:
+                device.command("model.discard", **fields)
+            except CommandError as error:
+                print(f"Could not clean the temporary transfer directory: {error}", file=sys.stderr)
     if not result.get("models"):
         errors = result.get("errors", [])
         raise CommandError("import_rejected", errors[0] if errors else "The app could not register the copied model.")
@@ -203,10 +242,14 @@ def parser():
     listing = subcommand(models, "list", "List registered models and their installation and load status.",
                          lambda args, device: device.command("model.list", **model_fields(args)))
     listing.add_argument("--type", choices=MODEL_TYPES, help="Only show models of this type.")
-    subcommand(models, "scan", "Register compatible chat models already pushed to the device.",
-               lambda args, device: device.command("model.scan"))
-    import_command = subcommand(models, "import", "Push and register a local MNN chat model directory.", model_import)
+    scan = subcommand(models, "scan", "Register compatible models already pushed to the device.",
+                     model_scan)
+    scan.add_argument("--type", choices=MODEL_TYPES, default="chat", help="Scan this category on the device (default: chat).")
+    import_command = subcommand(models, "import", "Push and register a local MNN model directory.", model_import)
     import_command.add_argument("directory", type=Path)
+    import_command.add_argument("--type", choices=MODEL_TYPES, default="chat",
+                                help="Validate for this runtime (default: chat). Decision: Laya FP16 or H2O-Lightning v1.4.2 decision packages; "
+                                     "embedding: recognized MNN text encoders; rerank: recognized official MNN Qwen3-Reranker 0.6B/4B/8B packages.")
     for name in ("load", "reload", "unload"):
         help_text = {"load": "Load a registered model.", "reload": "Reload a model with its current or new settings.",
                      "unload": "Release the currently loaded model of this type."}[name]

@@ -722,7 +722,7 @@ async function main() {
     const service = new ModelCatalogService(); await service.refresh('/test');
     const laya = service.findMarketItem('laya-multilingual-mnn-fp16');
     assert.equal(laya.modelType, 'decision');
-    assert.equal(modelInstallDirectory('/test', laya), '/test/laya-probe');
+    assert.equal(modelInstallDirectory('/test', laya), '/test/decision-models/laya-probe');
     assert.equal(catalogItemToProfile(laya), undefined);
     const h2o = service.findMarketItem('h2o-lightning-4b-mnn-int8');
     assert.equal(h2o.modelType, 'decision');

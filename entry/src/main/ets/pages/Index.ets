@@ -1,3 +1,4 @@
+import { usesLaya } from '../models/LayaModelConfig'
 // Derived from Turbo1123/turbo-ai-chat-harmonyos and subsequently modified.
 // See README.md and Git history for provenance and change details.
 
@@ -1004,6 +1005,7 @@ struct Index {
           availableHeight: this.windowHeight,
 
           modelId: this.viewModel.selectedDecisionModel().id,
+          maxOptions: usesLaya(this.viewModel.selectedDecisionModel()) ? 20 : 255,
           modelName: this.viewModel.selectedDecisionModel().shortName,
           supportsImage: this.viewModel.selectedDecisionModel().supportsImage,
           installed: this.viewModel.decisionReady,

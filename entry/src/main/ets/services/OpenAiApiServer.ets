@@ -28,6 +28,7 @@ export interface ApiServerConfig {
 }
 
 export interface ApiServerModel {
+  laya?: boolean
   id: string
   name: string
 }
@@ -958,7 +959,8 @@ export class OpenAiApiServer {
   private handleDecision(state: HttpConnectionState, bodyText: string): void {
     let request: PreparedApiDecision
     try {
-      request = prepareApiDecision(bodyText, this.callbacks.decisionModel?.()?.id ?? DECISION_MODEL_ID)
+      const model = this.callbacks.decisionModel?.()
+      request = prepareApiDecision(bodyText, model?.id ?? DECISION_MODEL_ID, model?.laya)
     } catch (err) {
       this.callbacks.onLog('ERROR', `400 POST /v1/decisions · ${errorMessage(err)}`)
       this.sendError(state, 400, 'invalid_request_error', errorMessage(err))
@@ -1446,7 +1448,7 @@ export class OpenAiApiServer {
   }
 }
 
-export function prepareApiDecision(bodyText: string, modelId: string = DECISION_MODEL_ID): PreparedApiDecision {
+export function prepareApiDecision(bodyText: string, modelId: string = DECISION_MODEL_ID, laya: boolean = modelId === DECISION_MODEL_ID): PreparedApiDecision {
   const body = JSON.parse(bodyText.replace(/^\uFEFF/, '')) as ApiDecisionBody
   if (body === null || typeof body !== 'object' || typeof body.input !== 'string' || (body.input.trim().length === 0 && !body.image) ||
     body.task === undefined || body.task === null ||
@@ -1456,11 +1458,11 @@ export function prepareApiDecision(bodyText: string, modelId: string = DECISION_
   if (body.model !== undefined && body.model !== modelId) {
     throw new Error(`当前已加载的决策模型为 ${modelId}。`)
   }
-  if (body.image !== undefined && (modelId === DECISION_MODEL_ID || typeof body.image !== 'string' ||
+  if (body.image !== undefined && (laya || typeof body.image !== 'string' ||
     !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.image))) {
-    throw new Error(modelId === DECISION_MODEL_ID ? '当前决策模型不支持图片。' : 'image 应为 PNG、JPEG 或 WebP 的 Base64 数据 URI。')
+    throw new Error(laya ? '当前决策模型不支持图片。' : 'image 应为 PNG、JPEG 或 WebP 的 Base64 数据 URI。')
   }
-  const maximum = modelId === DECISION_MODEL_ID ? 20 : 255
+  const maximum = laya ? 20 : 255
   const descriptions: string[] = []
   const task = body.task
   const labels: string[] = []
@@ -1517,7 +1519,7 @@ export function prepareApiDecision(bodyText: string, modelId: string = DECISION_
     state: body.input.trim(), type: task.type === 'boolean' ? 'noul' : task.type,
     resultType: task.type, instruction: task.instruction.trim(), labels, options
   }
-  if (modelId !== DECISION_MODEL_ID) prepared.descriptions = descriptions
+  if (!laya) prepared.descriptions = descriptions
   if (body.image !== undefined) prepared.image = body.image
   return prepared
 }

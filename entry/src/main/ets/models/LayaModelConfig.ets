@@ -1,3 +1,4 @@
+import { ModelProfile } from './ModelProfile'
 import { ModelCatalogItem } from './BuiltinModelDownloadTypes'
 
 export const LAYA_MODEL_ID = 'Laya-Multilingual-MNN-FP16'
@@ -31,4 +32,13 @@ export const LAYA_DOWNLOAD_SPEC: ModelCatalogItem = {
     { relativePath: LAYA_TOKENIZER_FILE, sizeBytes: LAYA_TOKENIZER_BYTES, url: `${LAYA_BASE_URL}/${LAYA_TOKENIZER_FILE}` }
   ],
   totalBytes: LAYA_MODEL_BYTES + LAYA_TOKENIZER_BYTES
+}
+
+export function usesLaya(model: ModelProfile): boolean {
+  return model.id === LAYA_MODEL_ID || model.configPath?.endsWith('/' + LAYA_MODEL_FILE) === true
+}
+
+export function layaModelRoot(filesDir: string, model: ModelProfile): string {
+  return model.configPath ? model.configPath.substring(0, model.configPath.lastIndexOf('/')) :
+    `${filesDir}/${LAYA_MODEL_DIRECTORY}`
 }

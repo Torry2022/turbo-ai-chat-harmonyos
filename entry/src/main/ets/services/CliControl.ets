@@ -8,6 +8,9 @@ export interface CliCommand {
   model?: string
   threads?: number
   directory?: string
+  fileCount?: number
+  totalBytes?: number
+  transfer?: string
 }
 
 export interface CliModel {
@@ -53,6 +56,7 @@ export interface CliModelList {
 }
 
 export interface CliReady {
+  directory?: string
   ready: boolean
 }
 
@@ -98,6 +102,15 @@ export function parseCliCommand(body: string): CliCommand {
     !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(command.directory) ||
     command.directory.includes('..') || command.directory === 'tmp')) {
     throw new CliControlError(400, 'invalid_directory', '模型目录名称不受支持。')
+  }
+  if (command.transfer !== undefined && (typeof command.transfer !== 'string' ||
+    !/^[a-f0-9]{32}$/.test(command.transfer) || !command.directory)) {
+    throw new CliControlError(400, 'invalid_transfer', '模型传输编号无效')
+  }
+  if (command.transfer && command.action === 'model.scan' &&
+    (!Number.isSafeInteger(command.fileCount) || (command.fileCount ?? 0) < 1 ||
+     !Number.isSafeInteger(command.totalBytes) || (command.totalBytes ?? 0) < 1)) {
+    throw new CliControlError(400, 'invalid_transfer', '缺少模型传输文件数或大小')
   }
   return command
 }

@@ -17,7 +17,7 @@ import { RerankerService } from '../services/RerankerService'
 import { ConversationTitleService, ConversationTitleRequest, conversationTitleSignature } from '../services/ConversationTitleService'
 import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { decide, loadDecision, isDecisionLoaded, isDecisionReady, DecisionRuntimeState, observeDecisionRuntime, releaseDecision, loadedDecisionModel } from '../services/DecisionService'
-import { LAYA_MODEL_ID, LAYA_MODEL_DIRECTORY } from '../models/LayaModelConfig'
+import { LAYA_MODEL_ID, LAYA_MODEL_DIRECTORY, usesLaya } from '../models/LayaModelConfig'
 import { ChatConversation, ChatConversationSummary, ChatHistorySearchResult, conversationTitle } from '../models/ChatHistoryTypes'
 import { ChatHistoryService } from '../services/ChatHistoryService'
 import { ChatDataService, PendingChatRestore } from '../services/ChatDataService'
@@ -293,7 +293,7 @@ export class ChatViewModel {
     isRerankBusy: () => this.reranker.busy || this.rerankLoading || this.busy || this.modelLoading,
     isModelLoaded: () => this.loaded,
     isDecisionLoaded: () => isDecisionLoaded(),
-    decisionModel: () => { const model = loadedDecisionModel(); return model ? { id: model.id, name: model.name } : undefined },
+    decisionModel: () => { const model = loadedDecisionModel(); return model ? { id: model.id, name: model.name, laya: usesLaya(model) } : undefined },
     isDecisionBusy: () => this.busy || this.modelLoading || this.reranker.busy,
     isGenerationReady: () => this.loaded && !this.modelScanning && !this.busy && !this.modelLoading,
     currentModel: () => this.apiServerModel(),
@@ -438,6 +438,8 @@ export class ChatViewModel {
     })
     this.decisionImport.loadImportedProfiles(this.filesDir).then((profiles: ModelProfile[]) => {
       this.decisionProfiles = profiles
+      this.legacyLayaInstalled = isDecisionReady(this.filesDir, this.legacyLaya())
+      this.decisionSelectedId = this.selectedDecisionModel().id
       this.refreshDecisionReady()
       this.notify()
     }).catch((error: Error) => { this.decisionMessage = error.message; this.notify() })
@@ -561,10 +563,16 @@ export class ChatViewModel {
   private deletingDecision: boolean = false
   private decisionImport: ModelImportService = new ModelImportService(false, true)
 
+  private legacyLayaInstalled: boolean = false
+
+  private legacyLaya(): ModelProfile {
+    return { id: LAYA_MODEL_ID, name: LAYA_MODEL_ID, shortName: 'Laya', directoryName: LAYA_MODEL_DIRECTORY,
+      description: '多语言决策模型，支持选择、评分与是非判断。', supportsImage: false, systemPrompt: '', source: 'builtin' }
+  }
+
   decisionModels(): ModelProfile[] {
-    const models: ModelProfile[] = [{ id: LAYA_MODEL_ID, name: LAYA_MODEL_ID, shortName: 'Laya', directoryName: LAYA_MODEL_DIRECTORY,
-      description: '多语言决策模型，支持选择、评分与是非判断。', supportsImage: false, systemPrompt: '', source: 'builtin' }]
-    return this.orderedSpecializedModels(models.concat(this.decisionProfiles))
+    return this.orderedSpecializedModels(this.legacyLayaInstalled ?
+      [this.legacyLaya()].concat(this.decisionProfiles) : this.decisionProfiles)
   }
 
 orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
@@ -614,7 +622,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   selectedDecisionModel(): ModelProfile {
-    return this.decisionModels().find((model: ModelProfile) => model.id === this.decisionSelectedId) ?? this.decisionModels()[0]
+    return this.decisionModels().find((model: ModelProfile) => model.id === this.decisionSelectedId) ?? this.decisionModels()[0] ?? this.legacyLaya()
   }
 
   loadedDecision(): ModelProfile | undefined { return loadedDecisionModel() }
@@ -630,7 +638,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   async importDecisionModel(folder: boolean = false, scan: boolean = false): Promise<void> {
     if (this.context === undefined || this.busy || this.modelLoading || this.decisionImporting) return
     this.decisionImporting = true
-    this.decisionMessage = scan ? '正在扫描决策模型目录...' : '请选择 H2O-Lightning 的完整 MNN 模型目录或 ZIP'
+    this.decisionMessage = scan ? '正在扫描决策模型目录...' : '请选择 Laya 或 H2O-Lightning 的模型目录或压缩包'
     this.notify()
     try {
       if (scan) {
@@ -855,6 +863,37 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     const model = this.selectedReranker()
     if (model !== undefined) this.refreshModelUsage(model)
     this.notify()
+  }
+
+  async importSelectedCategory(folder: boolean, scan: boolean = false): Promise<void> {
+    const category = this.modelPageCategory
+    if (category === 'chat') {
+      if (scan) await this.scanPushedModelDirectories()
+      else await this.importModelPackage(folder)
+    } else if (category === 'decision') await this.importDecisionModel(folder, scan)
+    else if (category === 'rerank') await this.importReranker(folder, scan)
+    else {
+      if (!this.context || this.embeddingImporting || this.embedder.busy || this.busy) return
+      this.embeddingImporting = true
+      this.embeddingMessage = scan ? '正在扫描向量模型目录' : '请选择向量模型目录或压缩包'
+      this.notify()
+      try {
+        if (scan) {
+          const result = await this.embeddingImport.scanPushedModelDirectories(this.filesDir, this.embeddingProfiles)
+          this.embeddingProfiles = result.profiles
+          this.embeddingMessage = result.errors[0] ?? ''
+          if (result.addedProfiles.length > 0) this.embeddingSelectedId = result.addedProfiles[0].id
+        } else {
+          const result = await this.embeddingImport.pickAndImport(this.context, this.embeddingProfiles, folder)
+          this.embeddingMessage = ''
+          if (result) {
+            this.embeddingProfiles = await this.embeddingImport.loadImportedProfiles(this.filesDir)
+            this.embeddingSelectedId = result.profile.id
+          }
+        }
+      } catch (error) { this.embeddingMessage = `导入失败：${formatError(error as Object)}` }
+      finally { this.embeddingImporting = false; this.notify() }
+    }
   }
 
   async importReranker(folder: boolean, scan: boolean = false): Promise<void> {
@@ -2683,6 +2722,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   refreshDecisionReady(): void {
+    this.decisionSelectedId = this.selectedDecisionModel().id
     const ready = isDecisionReady(this.filesDir, this.selectedDecisionModel())
     if (ready === this.decisionReady) return
     this.decisionReady = ready
@@ -3459,7 +3499,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
           this.rerankSelectedId = profiles.find((profile: ModelProfile) => profile.catalogItemId === installedItem.id)?.id ?? this.rerankSelectedId
           this.rerankMessage = ''
         }
-        if (installedItem.modelType === 'decision' && installedItem.directoryName !== LAYA_MODEL_DIRECTORY) {
+        if (installedItem.modelType === 'decision') {
           this.decisionProfiles = await this.decisionImport.registerCatalogModel(this.filesDir, installedItem)
           this.decisionSelectedId = this.decisionProfiles.find((profile: ModelProfile) =>
             profile.directoryName === installedItem.directoryName)?.id ?? this.decisionSelectedId
@@ -4365,7 +4405,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   private cliFeatures(): string[] {
-    return ['models', 'model_import_chat', 'api', 'chat', 'decision', 'embedding', 'rerank']
+    return ['models', 'model_import_chat', 'model_import_decision', 'model_import_embedding', 'model_import_rerank', 'api', 'chat', 'decision', 'embedding', 'rerank']
   }
 
   private cliApiState(): CliApiState {
@@ -4421,8 +4461,8 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   private cliRequireIdle(): void {
-    if (!this.canReleaseLoadedModels() || this.modelScanning || this.modelImporting ||
-      this.builtinModelInstalling || this.apiServerStarting) {
+    if (!this.canReleaseLoadedModels() || this.modelScanning || this.modelImporting || this.decisionImporting ||
+      this.embeddingImporting || this.rerankImporting || this.builtinModelInstalling || this.apiServerStarting) {
       throw new CliControlError(409, 'model_busy', '请等待当前任务结束。')
     }
   }
@@ -4500,12 +4540,20 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
   }
 
   private async executeCliCommand(command: CliCommand): Promise<Object> {
+    const type = command.type ?? 'chat'
+    const importer = type === 'chat' ? this.modelImportService : type === 'decision' ? this.decisionImport :
+      type === 'embedding' ? this.embeddingImport : this.rerankImport
     if (command.action === 'model.prepare') {
       if (command.directory === undefined) throw new CliControlError(400, 'invalid_directory', '缺少模型目录名。')
       this.cliRequireIdle()
-      if (!await this.modelImportService.preparePushedModelDirectory(this.filesDir, command.directory)) {
+      if (!await importer.preparePushedModelDirectory(this.filesDir, command.directory)) {
         throw new CliControlError(409, 'directory_exists', '同名目录已存在，请先扫描现有目录或改用其他目录名。')
       }
+      const destination = command.transfer ? await importer.beginTransfer(this.filesDir, command.transfer) : importer.importRoot(this.filesDir)
+      return { ready: true, directory: destination } as CliReady
+    }
+    if (command.action === 'model.discard' && command.transfer) {
+      await importer.discardTransfer(this.filesDir, command.transfer)
       return { ready: true } as CliReady
     }
     if (command.action === 'model.scan') {
@@ -4513,12 +4561,30 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
       this.modelScanning = true
       this.notify()
       try {
-        const result = await this.modelLifecycleService.scanPushedModels(this.filesDir, this.modelProfiles(), command.directory)
-        if (result.addedProfiles.length > 0) this.modelManager.updateImportedProfiles(result.profiles, this.filesDir)
+        const result = command.transfer && command.directory ?
+          await importer.finishTransfer(this.filesDir, this.cliProfiles(type), command.directory, command.transfer,
+            command.fileCount ?? 0, command.totalBytes ?? 0) :
+          await importer.scanPushedModelDirectories(this.filesDir, this.cliProfiles(type), command.directory)
+        if (result.addedProfiles.length > 0) {
+          if (type === 'chat') this.modelManager.updateImportedProfiles(result.profiles, this.filesDir)
+          else if (type === 'embedding') {
+            this.embeddingProfiles = result.profiles
+            if (!this.embeddingSelectedId) this.embeddingSelectedId = result.addedProfiles[0].id
+          } else if (type === 'rerank') {
+            this.rerankProfiles = result.profiles
+            if (!this.rerankSelectedId) this.rerankSelectedId = result.addedProfiles[0].id
+          }
+          else {
+            this.decisionProfiles = result.profiles
+            this.refreshDecisionReady()
+          }
+        }
         const models = result.profiles.filter((item: ModelProfile) => command.directory === undefined ?
           result.addedProfiles.some((added: ModelProfile) => item.id === added.id) : item.directoryName === command.directory)
         const imported = models.map((item: ModelProfile): CliImportedModel => ({ id: item.id, name: item.shortName }))
         return { models: imported, errors: result.errors } as CliScanResult
+      } catch (error) {
+        throw new CliControlError(422, 'import_rejected', formatError(error as Object))
       } finally {
         this.modelScanning = false
         this.notify()

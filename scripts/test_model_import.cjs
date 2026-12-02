@@ -16,7 +16,7 @@ const code = ts.transpileModule(declaration.getText(ast).replace('export class',
   compilerOptions: { target: ts.ScriptTarget.ES2020 }
 }).outputText;
 
-async function check(name, run, reranker = false, decision = false) {
+async function check(name, run, reranker = false, decision = false, embedding = false) {
   let available = 1e12;
   let unzipError = false;
   let link = false;
@@ -37,6 +37,7 @@ async function check(name, run, reranker = false, decision = false) {
   };
   const Service = vm.runInNewContext(code + '\nModelImportService', {
     fs: mockFs,
+    LAYA_MODEL_FILE: "laya.mnn", LAYA_TOKENIZER_FILE: "laya.tokbin", LAYA_MODEL_BYTES: 644944912, LAYA_TOKENIZER_BYTES: 13257378,
     canIUse: () => false,
     picker: {
       DocumentSelectMode: { FOLDER: 1 },
@@ -58,10 +59,11 @@ async function check(name, run, reranker = false, decision = false) {
     IMPORTED_MODELS_DIR: 'model-imports', IMPORTED_MODEL_SOURCE: 'imported',
     DEFAULT_IMPORTED_MODEL_PROMPT: '', CHAT_FORMAT_MNN_AUTO: 'mnn'
   });
-  const service = new Service(reranker, decision);
+  const service = new Service(reranker, decision, embedding);
   Object.assign(service, {
     pickSource: async () => '/selected', ensureDir: async () => {},
     exists: async () => true,
+    requireCategory: async () => {},
     findConfigPath: async root => root + '/config.json',
     detectSupportsImage: async () => false,
     inferName: () => 'Test-2B',
@@ -134,6 +136,43 @@ async function check(name, run, reranker = false, decision = false) {
     const result = await t.service.scanPushedModelDirectories('/app', profiles);
     assert.equal(result.addedProfiles[0].name, name + ' 2');
     assert.equal(result.addedProfiles[0].shortName, 'ImportRegression-Qwen3-0.6B 2');
+  });
+  await check('chat weights cannot be registered as a reranker by renaming their folder', async t => {
+    delete t.service.requireCategory;
+    t.fs.readText = async path => path.endsWith('/llm_config.json') ? '{}' : '{"llm_model":"llm.mnn"}';
+    await assert.rejects(t.service.pickAndImport({ filesDir: '/app' }, [], true), /Qwen3-Reranker/);
+    assert.equal(t.saved(), undefined);
+  }, true);
+  await check('embedding import accepts an encoder and rejects a decoder', async t => {
+    delete t.service.requireCategory;
+    let llm = { key_value_shape: [], prompt_template: '[CLS]%s[SEP]' };
+    t.fs.readText = async path => JSON.stringify(path.endsWith('/llm_config.json') ? llm : { llm_model: 'embedding.mnn' });
+    await t.service.requireCategory('/model/config.json');
+    llm = { key_value_shape: [2, 1, 0, 8, 128] };
+    await assert.rejects(t.service.requireCategory('/model/config.json'), /向量模型/);
+  }, false, false, true);
+  await check('Laya import requires the matching tokenizer in the same directory', async t => {
+    delete t.service.findConfigPath;
+    const graph = '/package/nested/laya.mnn';
+    t.service.listImportFiles = async () => [graph];
+    await assert.rejects(t.service.findConfigPath('/package'), /不完整/);
+    t.service.listImportFiles = async () => [graph, '/package/nested/laya.tokbin'];
+    t.fs.stat = async path => ({ size: path === graph ? 644944912 : 13257378 });
+    assert.equal(await t.service.findConfigPath('/package'), graph);
+  }, false, true);
+  await check('a rejected transfer vacates the final directory and can be retried', async t => {
+    const locations = new Set(['/app/model-imports/tmp/session/model']);
+    t.service.exists = async path => locations.has(path);
+    t.service.listImportFiles = async () => ['model/weights'];
+    await assert.rejects(t.service.finishTransfer('/app', [], 'model', 'session', 1, 200), /传输文件不完整/);
+    t.fs.rename = async (from, to) => { assert(locations.delete(from)); locations.add(to); };
+    t.service.scanPushedModelDirectories = async () => ({ addedProfiles: [], errors: ['incomplete'] });
+    await assert.rejects(t.service.finishTransfer('/app', [], 'model', 'session', 1, 100), /incomplete/);
+    assert(!locations.has('/app/model-imports/model'));
+    const success = { addedProfiles: [{id: 'ok'}] };
+    t.service.scanPushedModelDirectories = async () => success;
+    assert.equal(await t.service.finishTransfer('/app', [], 'model', 'session', 1, 100), success);
+    assert(locations.has('/app/model-imports/model'));
   });
   await check('cancel leaves files and manifest untouched', async t => {
     t.service.pickSource = async () => undefined;

@@ -149,8 +149,8 @@ export struct ModelTab {
   private controlsEnabled(): boolean {
     return !this.viewModel.busy &&
       !this.viewModel.modelLoading &&
-      !this.viewModel.modelImporting &&
-      !this.viewModel.decisionImporting &&
+      !this.viewModel.modelImporting && !this.viewModel.embeddingImporting &&
+      !this.viewModel.decisionImporting && !this.viewModel.rerankImporting && !this.viewModel.modelScanning &&
       !this.viewModel.builtinModelInstalling &&
       !this.viewModel.apiServerStarting
   }
@@ -532,38 +532,49 @@ export struct ModelTab {
   @Builder
   private DecisionModelCard() {
     Column({ space: 10 }) {
-      SortableModelList({
-        profiles: this.viewModel.decisionModels(), selectedId: this.viewModel.decisionSelectedId,
-        loadedId: this.viewModel.loadedDecision()?.id ?? '', interactionEnabled: this.controlsEnabled(),
-        onSelect: (id: string) => this.viewModel.selectDecisionModel(id),
-        onMove: (id: string, index: number) => this.viewModel.moveSpecializedModel('decision', id, index),
-        onDragStateChange: (dragging: boolean) => this.setSpecializedDragging(dragging)
-      })
-      ModelLoadRecordLine({ viewModel: this.viewModel, modelId: this.viewModel.decisionSelectedId, renderVersion: this.renderVersion })
-      if (this.decisionReady || this.viewModel.loadedDecision()) {
-        Button(this.viewModel.loadedDecision() ? '释放当前模型' : this.decisionStatus === '正在加载决策模型' ? '加载中…' : '加载当前模型')
-          .attributeModifier(new ActionButtonStyle(this.viewModel.loadedDecision() ? $r('app.color.button_secondary_background') : $r('app.color.button_primary_background'),
-            this.viewModel.loadedDecision() ? $r('app.color.button_secondary_text') : $r('app.color.button_primary_text')))
-          .enabled(this.controlsEnabled())
+      if (this.viewModel.decisionModels().length === 0) {
+        Column({ space: 12 }) {
+          Image($r('app.media.model_search_empty')).width(36).height(36)
+            .fillColor($r('app.color.text_muted')).opacity(0.65).accessibilityLevel('no')
+          Text('尚未安装决策模型').fontSize(13).fontColor($r('app.color.text_muted'))
+          Button('前往模型广场')
+            .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
+            .onClick(() => this.viewModel.openModelMarketDialog())
+        }.width('100%').height(156).justifyContent(FlexAlign.Center)
+      } else {
+        SortableModelList({
+          profiles: this.viewModel.decisionModels(), selectedId: this.viewModel.decisionSelectedId,
+          loadedId: this.viewModel.loadedDecision()?.id ?? '', interactionEnabled: this.controlsEnabled(),
+          onSelect: (id: string) => this.viewModel.selectDecisionModel(id),
+          onMove: (id: string, index: number) => this.viewModel.moveSpecializedModel('decision', id, index),
+          onDragStateChange: (dragging: boolean) => this.setSpecializedDragging(dragging)
+        })
+        ModelLoadRecordLine({ viewModel: this.viewModel, modelId: this.viewModel.decisionSelectedId, renderVersion: this.renderVersion })
+        if (this.decisionReady || this.viewModel.loadedDecision()) {
+          Button(this.viewModel.loadedDecision() ? '释放当前模型' : this.decisionStatus === '正在加载决策模型' ? '加载中…' : '加载当前模型')
+            .attributeModifier(new ActionButtonStyle(this.viewModel.loadedDecision() ? $r('app.color.button_secondary_background') : $r('app.color.button_primary_background'),
+              this.viewModel.loadedDecision() ? $r('app.color.button_secondary_text') : $r('app.color.button_primary_text')))
+            .enabled(this.controlsEnabled())
+            .width('100%')
+            .onClick(() => {
+              if (this.viewModel.loadedDecision()) this.viewModel.releaseDecisionModel()
+              else this.viewModel.loadDecisionModel()
+            })
+        }
+        if (this.viewModel.decisionSelectedId !== LAYA_MODEL_ID) {
+          Button('删除当前模型')
+            .attributeModifier(new ActionButtonStyle($r('app.color.button_danger_background'), $r('app.color.button_danger_text')))
+            .width('100%').enabled(this.controlsEnabled() && !this.viewModel.decisionImporting)
+            .onClick(() => this.viewModel.requestDeleteDecisionModel())
+        }
+        Button(this.decisionReady ? '进入决策' : '下载模型')
+          .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
           .width('100%')
           .onClick(() => {
-            if (this.viewModel.loadedDecision()) this.viewModel.releaseDecisionModel()
-            else this.viewModel.loadDecisionModel()
+            if (this.decisionReady) this.onDecisionTrial()
+            else this.viewModel.openModelMarketDialog()
           })
       }
-      if (this.viewModel.decisionSelectedId !== LAYA_MODEL_ID) {
-        Button('删除当前模型')
-          .attributeModifier(new ActionButtonStyle($r('app.color.button_danger_background'), $r('app.color.button_danger_text')))
-          .width('100%').enabled(this.controlsEnabled() && !this.viewModel.decisionImporting)
-          .onClick(() => this.viewModel.requestDeleteDecisionModel())
-      }
-      Button(this.decisionReady ? '进入决策' : '下载模型')
-        .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
-        .width('100%')
-        .onClick(() => {
-          if (this.decisionReady) this.onDecisionTrial()
-          else this.viewModel.openModelMarketDialog()
-        })
       if (this.viewModel.decisionMessage.length > 0) {
         Text(this.viewModel.decisionMessage).fontSize(12).fontColor($r('app.color.text_muted')).width('100%')
       }
@@ -1097,6 +1108,14 @@ export struct ModelTab {
     }
   }
 
+  private importMessage(): string {
+    const vm = this.viewModel
+    if (vm.modelPageCategory === 'embedding') return vm.embeddingMessage
+    if (vm.modelPageCategory === 'decision') return vm.decisionMessage
+    if (vm.modelPageCategory === 'rerank') return vm.rerankMessage
+    return vm.modelImportMessage
+  }
+
   @Builder
   private ModelManagementCard() {
     Column({ space: 8 }) {
@@ -1106,26 +1125,26 @@ export struct ModelTab {
         .enabled(this.controlsEnabled())
         .width('100%')
         .onClick(() => {
-          this.viewModel.importModelPackage(true)
+          this.viewModel.importSelectedCategory(true)
         })
       Button(this.viewModel.modelImporting ? '正在导入' : '选择压缩包导入')
         .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
         .enabled(this.controlsEnabled())
         .width('100%')
         .onClick(() => {
-          this.viewModel.importModelPackage()
+          this.viewModel.importSelectedCategory(false)
         })
       Button(this.viewModel.modelScanning ? '正在扫描...' : '扫描已推送目录')
         .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
         .enabled(this.controlsEnabled() && !this.viewModel.modelScanning)
         .width('100%')
         .onClick(() => {
-          this.viewModel.scanPushedModelDirectories()
+          this.viewModel.importSelectedCategory(false, true)
         })
-      Text(this.viewModel.modelImportMessage)
+      Text(this.importMessage())
         .fontSize(12)
         .lineHeight(18)
-        .fontColor(this.viewModel.modelImportMessage.indexOf('失败') >= 0 ? $r('app.color.button_danger_text') : $r('app.color.text_muted'))
+        .fontColor(this.importMessage().indexOf('失败') >= 0 ? $r('app.color.button_danger_text') : $r('app.color.text_muted'))
         .constraintSize({ minHeight: 36 })
         .width('100%')
       Text('导入会复制文件到 App，不修改原文件。电脑推送的目录仍可扫描注册')
@@ -1339,7 +1358,6 @@ export struct ModelTab {
             this.GenerationSettingsCard()
             this.RuntimeSettingsCard()
             this.ImportedModelConfigCard()
-            this.ModelManagementCard()
           } else if (this.viewModel.modelPageCategory === 'embedding') {
             Column() {
               EmbeddingModels({
@@ -1360,6 +1378,7 @@ export struct ModelTab {
             this.DecisionRuntimeCard()
             this.DecisionGuideCard()
           }
+          this.ModelManagementCard()
         }
         .width(this.usesWideLayout ?
           this.contentWidth - Math.max(320, Math.min(420, this.contentWidth * 0.4)) - 16 : this.contentWidth)

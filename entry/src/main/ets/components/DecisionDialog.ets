@@ -55,6 +55,7 @@ export struct DecisionDialog {
   @Prop availableWidth: number = 360
   @Prop availableHeight: number = 640
   @Prop modelId: string = LAYA_MODEL_ID
+  @Prop maxOptions: number = 20
   @Prop modelName: string = 'Laya'
   @Prop installed: boolean = false
   @Prop loaded: boolean = false
@@ -100,8 +101,8 @@ export struct DecisionDialog {
       this.previewText = ''
       return undefined
     }
-    if (this.questionType !== 'noul' && lines.length > (this.modelId === LAYA_MODEL_ID ? 20 : 255)) {
-      this.validationText = `最多支持 ${this.modelId === LAYA_MODEL_ID ? 20 : 255} 个${this.questionType === 'choice' ? '候选项' : '评分等级'}`
+    if (this.questionType !== 'noul' && lines.length > this.maxOptions) {
+      this.validationText = `最多支持 ${this.maxOptions} 个${this.questionType === 'choice' ? '候选项' : '评分等级'}`
       this.previewText = ''
       return undefined
     }

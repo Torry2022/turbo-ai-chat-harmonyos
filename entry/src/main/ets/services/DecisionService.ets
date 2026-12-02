@@ -5,7 +5,7 @@ import fs from '@ohos.file.fs'
 import entry from 'libentry.so'
 import { ModelProfile } from '../models/ModelProfile'
 import { ImagePayload } from '../models/ChatTypes'
-import { LAYA_MODEL_ID } from '../models/LayaModelConfig'
+import { usesLaya, layaModelRoot } from '../models/LayaModelConfig'
 import { loadLaya, releaseLaya, decideLaya, isLayaReady, isLayaLoaded, LayaRuntimeState } from './LayaDecisionService'
 import { isRerankerActive } from './RerankerService'
 import { ModelDirectoryPreflightService } from './ModelDirectoryPreflightService'
@@ -28,7 +28,7 @@ export function loadedDecisionModel(): ModelProfile | undefined { return loaded 
 export function isDecisionLoaded(): boolean { return loaded !== undefined }
 
 export function isDecisionReady(filesDir: string, model: ModelProfile): boolean {
-  if (model.id === LAYA_MODEL_ID) return isLayaReady(filesDir)
+  if (usesLaya(model)) return isLayaReady(layaModelRoot(filesDir, model))
   try { return fs.statSync(model.configPath ?? '').isFile() } catch (_) { return false }
 }
 
@@ -42,8 +42,8 @@ export async function loadDecision(filesDir: string, model: ModelProfile, reques
     await native.cancelTitleGeneration()
     release = ModelExecutionService.acquire('decision')
     let actualThreads: number | undefined
-    if (model.id === LAYA_MODEL_ID) {
-      actualThreads = await loadLaya(filesDir, requestedThreads ?? Math.min(4, native.modelThreadInfo().maxThreads), onStage)
+    if (usesLaya(model)) {
+      actualThreads = await loadLaya(layaModelRoot(filesDir, model), requestedThreads ?? Math.min(4, native.modelThreadInfo().maxThreads), onStage)
     } else {
       onStage?.('checking')
       await new ModelDirectoryPreflightService().requireCompatible(model.configPath ?? '', true, [], false)
@@ -74,7 +74,7 @@ export async function releaseDecision(): Promise<void> {
   try {
     await new NativeInferenceService().cancelTitleGeneration()
     release = ModelExecutionService.acquire('decision')
-    if (model.id === LAYA_MODEL_ID) await releaseLaya()
+    if (usesLaya(model)) await releaseLaya()
     else await entry.h2oReleaseAsync()
     loaded = undefined
     update('idle')
@@ -84,17 +84,17 @@ export async function releaseDecision(): Promise<void> {
 export async function decide(filesDir: string, record: string, type: string, instruction: string,
   options: string[], names: string[], descriptions: string[], image?: ImagePayload): Promise<string> {
   if (state !== 'loaded' || loaded === undefined || isRerankerActive()) throw new Error('请先加载决策模型，并等待当前任务结束')
-  if (image !== undefined && loaded.id === LAYA_MODEL_ID) throw new Error('当前决策模型不支持图片')
+  if (image !== undefined && usesLaya(loaded)) throw new Error('当前决策模型不支持图片')
   update('running')
   let release: (() => void) | undefined
   try {
     await new NativeInferenceService().cancelTitleGeneration()
     release = ModelExecutionService.acquire('decision')
-    return loaded.id === LAYA_MODEL_ID ? await decideLaya(filesDir, record, type, instruction, options) :
+    return usesLaya(loaded) ? await decideLaya(layaModelRoot(filesDir, loaded), record, type, instruction, options) :
       await entry.h2oDecideAsync(record, type, instruction, names, descriptions,
         image?.pixels ?? new ArrayBuffer(0), image?.width ?? 0, image?.height ?? 0)
   } catch (error) {
-    if (loaded?.id === LAYA_MODEL_ID && !isLayaLoaded()) loaded = undefined
+    if (loaded && usesLaya(loaded) && !isLayaLoaded()) loaded = undefined
     throw new Error(`${error}`)
   } finally { release?.(); update(loaded === undefined ? 'idle' : 'loaded') }
 }
