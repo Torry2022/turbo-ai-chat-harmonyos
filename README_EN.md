@@ -525,7 +525,16 @@ The recommended path is to install models from the in-app Model Gallery. If you 
 - **Zip import**: select a ZIP containing a complete MNN model directory. The app checks space for the staging copy; extraction needs additional space. Error messages identify the failed stage: copying, extraction, validation, or saving. The app does not impose a 2 GB limit, but large imports still depend on system support and available storage.
 - **Manual directory transfer**: useful for large models, offline imports, or when ZIP import fails. Push the directory, then scan it under Model Management.
 
-Select a category on the Models page to import a folder or ZIP, or scan a directory copied to the device. From a computer, use `turbo model import LOCAL_DIRECTORY --type TYPE` to transfer and register the package. See the [device operations guide](docs/agent-device-guide.md#准备与导入模型) for supported formats in each category.
+Select a category on the Models page to import a folder or ZIP, or scan a directory copied to the device. From a computer, use `turbo model import LOCAL_DIRECTORY --type TYPE` to transfer and register the package. The following package formats are supported.
+
+| Category | Supported local packages |
+| --- | --- |
+| Chat | A complete MNN chat package with its chat configuration, tokenizer and weights. Multimodal packages also require the matching vision files. |
+| Decision | A Laya FP16 package matching the gallery format, or a complete MNN package using the H2O-Lightning v1.4.2 decision format. |
+| Embedding | Recognized MNN text encoder packages, such as the BGE and GTE packages in the gallery. A standalone encoder graph with an external tokenizer cannot be imported directly. |
+| Reranking | Only the supported official MNN Qwen3-Reranker 0.6B, 4B and 8B packages. Import checks the model graph fingerprint and weight file size. |
+
+See the [device operations guide](docs/agent-device-guide.md#准备与导入模型) for transfer directories and commands.
 
 ### Manually Push Chat Models
 

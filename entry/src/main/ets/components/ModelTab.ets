@@ -1108,6 +1108,15 @@ export struct ModelTab {
     }
   }
 
+  private importFormatHint(): string {
+    switch (this.viewModel.modelPageCategory) {
+      case 'decision': return '支持 Laya FP16 模型包，以及符合 H2O-Lightning v1.4.2 决策格式的 MNN 包'
+      case 'embedding': return '支持带 MNN 配置和配套分词器的文本编码器包，如模型广场中的 BGE 和 GTE'
+      case 'rerank': return '仅支持已适配的 MNN 官方 Qwen3-Reranker 模型包（0.6B、4B、8B）'
+      default: return '支持含对话配置、分词器和权重的 MNN 对话模型包，多模态模型还需配套视觉文件'
+    }
+  }
+
   private importMessage(): string {
     const vm = this.viewModel
     if (vm.modelPageCategory === 'embedding') return vm.embeddingMessage
@@ -1119,7 +1128,14 @@ export struct ModelTab {
   @Builder
   private ModelManagementCard() {
     Column({ space: 8 }) {
-      this.SectionTitle('模型管理', '', 2)
+      Column({ space: 2 }) {
+        this.SectionTitle('模型管理')
+        Text(this.importFormatHint())
+          .fontSize(12)
+          .lineHeight(18)
+          .fontColor($r('app.color.text_muted'))
+          .width('100%')
+      }.width('100%').margin({ bottom: 2 })
       Button('选择文件夹导入')
         .attributeModifier(new ActionButtonStyle($r('app.color.button_secondary_background'), $r('app.color.button_secondary_text')))
         .enabled(this.controlsEnabled())
@@ -1141,12 +1157,13 @@ export struct ModelTab {
         .onClick(() => {
           this.viewModel.importSelectedCategory(false, true)
         })
-      Text(this.importMessage())
-        .fontSize(12)
-        .lineHeight(18)
-        .fontColor(this.importMessage().indexOf('失败') >= 0 ? $r('app.color.button_danger_text') : $r('app.color.text_muted'))
-        .constraintSize({ minHeight: 36 })
-        .width('100%')
+      if (this.importMessage().length > 0) {
+        Text(this.importMessage())
+          .fontSize(12)
+          .lineHeight(18)
+          .fontColor(this.importMessage().indexOf('失败') >= 0 ? $r('app.color.button_danger_text') : $r('app.color.text_muted'))
+          .width('100%')
+      }
       Text('导入会复制文件到 App，不修改原文件。电脑推送的目录仍可扫描注册')
         .fontSize(11)
         .lineHeight(16)

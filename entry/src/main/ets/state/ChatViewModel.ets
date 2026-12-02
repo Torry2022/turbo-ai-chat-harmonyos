@@ -215,7 +215,7 @@ export class ChatViewModel {
   modelCatalogPublishedAt: string = ''
   modelImporting: boolean = false
   modelScanning: boolean = false
-  modelImportMessage: string = '可导入完整的 MNN 模型目录或 zip 包'
+  modelImportMessage: string = ''
   editingImportedModelId: string = ''
   importedModelNameInput: string = ''
   importedModelShortNameInput: string = ''
