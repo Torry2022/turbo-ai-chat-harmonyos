@@ -1,6 +1,7 @@
 import fs from '@ohos.file.fs'
 import { BuiltinModelFileSpec } from '../models/BuiltinModelDownloadTypes'
 import {
+  MODEL_PREFLIGHT_FILE_MISSING,
   ExpectedModelFile,
   ModelDirectorySnapshot,
   ModelFileSnapshot,
@@ -18,7 +19,13 @@ export class ModelDirectoryPreflightService {
     isEmbedding: boolean = false
   ): Promise<ModelPreflightResult> {
     const modelRoot = this.modelRoot(configPath)
-    const files = modelRoot.length > 0 ? await this.listFilesRecursive(modelRoot, modelRoot) : []
+    let files: ModelFileSnapshot[] = []
+    try {
+      if (modelRoot.length > 0) files = await this.listFilesRecursive(modelRoot, modelRoot)
+    } catch (error) {
+      return { compatible: false, code: MODEL_PREFLIGHT_FILE_MISSING,
+        message: (error as Error).message || '无法读取模型目录', legacyTemplate: false }
+    }
     const configText = await this.readTextIfExists(configPath)
     const llmConfigPath = modelRoot.length > 0 ? `${modelRoot}/llm_config.json` : ''
     let llmConfigText = await this.readTextIfExists(llmConfigPath)
@@ -98,6 +105,10 @@ export class ModelDirectoryPreflightService {
         const children = await this.listFilesRecursive(root, path)
         children.forEach((child: ModelFileSnapshot) => result.push(child))
       } else if (stat.isFile()) {
+        if (stat.size > 0 && stat.size <= 1024 && /\.(weight|mnn|bin|mtok|tokbin)$/i.test(names[index]) &&
+          (await this.readTextIfExists(path)).startsWith('version https://git-lfs.github.com/spec/v1')) {
+          throw new Error(`${names[index]} 是 Git LFS 指针，请下载完整模型文件后重试`)
+        }
         result.push({
           relativePath: path.substring(root.length + 1),
           sizeBytes: stat.size

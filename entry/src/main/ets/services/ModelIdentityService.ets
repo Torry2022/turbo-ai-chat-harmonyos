@@ -20,11 +20,13 @@ export class ModelIdentityService {
     const root = normalized.substring(0, normalized.lastIndexOf('/'))
     const identity: ModelIdentity = {}
     if (root.length === 0) return identity
-    try {
-      const config = await fs.readText(normalized)
-      const llmConfig = await fs.readText(`${root}/llm_config.json`)
-      identity.configurationSha256 = await this.digest(JSON.stringify([config, llmConfig]))
-    } catch (_) {}
+    if (normalized.toLowerCase().endsWith('.json')) {
+      try {
+        const config = await fs.readText(normalized)
+        const llmConfig = await fs.readText(`${root}/llm_config.json`)
+        identity.configurationSha256 = await this.digest(JSON.stringify([config, llmConfig]))
+      } catch (_) {}
+    }
     try {
       const files = await this.files(root, root)
       files.sort((left: ModelFileMetadata, right: ModelFileMetadata) =>
