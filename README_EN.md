@@ -54,6 +54,11 @@ The project can serve as a development and integration reference for local AI ap
 
 ## Recent Highlights
 
+### v2.5.0 — Offline import for all four model categories
+
+- Choose a category on the Models page to import a compatible folder or ZIP from the device. From a computer, the Turbo CLI can transfer and register a model directory on an offline device.
+- Decision import supports Laya FP16 and MNN packages using the H2O-Lightning v1.4.2 decision format. Embedding import accepts recognized MNN text encoder packages. Reranking import supports recognized official MNN Qwen3-Reranker packages.
+
 ### v2.4.0 — Multi-turn context and conversations with multiple images
 
 - **Keep more context in long conversations.** The app budgets context by token count, reserves room for the reply, and keeps recent complete exchanges. See the active context window on the Models page and inspect what was used for the last reply.
@@ -270,7 +275,7 @@ With a physical keyboard, Enter sends from the chat input and Shift+Enter insert
 
 ### Use the Turbo CLI
 
-Open Turbo AI Chat and enable **命令行控制** (CLI control) on the API Service tab. From the repository, run `python scripts/turbo.py --help`. The CLI can import chat models, load installed models, manage the local API, and run chat, decision, embedding, and reranking requests. See the [CLI setup guide](docs/agent-device-guide.md#用-cli-操作-app) for device selection, credentials, and examples.
+Open Turbo AI Chat and enable **命令行控制** (CLI control) on the API Service tab. From the repository, run `python scripts/turbo.py --help`. The CLI can import compatible packages in all four model categories, load installed models, manage the local API, and run chat, decision, embedding, and reranking requests. See the [CLI setup guide](docs/agent-device-guide.md#用-cli-操作-app) for device selection, credentials, and examples.
 
 ## Features
 
@@ -292,7 +297,7 @@ Turbo AI Chat is a local AI application for HarmonyOS NEXT that runs a range of 
 ### Model management
 
 - The Model Gallery combines MNN's official catalog with supplemental sources for browsing and downloading chat, decision, embedding and reranking models. Chat models can also be filtered by capability. Downloads can be paused, resumed and monitored across tabs, and unfinished tasks can be restored after reopening the app.
-- Chat models can also be imported from a folder, ZIP file or pushed directory. Each of the four model categories has independent installation, loading and release controls, and models can be reordered.
+- Under Model Management in each category, import a compatible folder or ZIP, or scan directories transferred to the device. Each of the four model categories has independent installation, loading and release controls, and models can be reordered.
 - Configure inference threads, generation settings, deep thinking and startup loading. The Models page shows the currently loaded models, effective runtime configuration, memory use and loading history on the device.
 
 ### On-device model capabilities
@@ -513,16 +518,16 @@ You can also sideload the HAP with [Xiaobai Debug Assistant](https://github.com/
 
 Download a reranking model from the Model Gallery and load it under Models → Reranking models to score candidate passages through [`/v1/rerank`](docs/rerank-api_EN.md). The endpoint shares the chat server address and authentication.
 
-The recommended path is to install models from the in-app Model Gallery. Conversation models also support folder and ZIP imports, or a complete directory pushed through hdc for large models.
+The recommended path is to install models from the in-app Model Gallery. If you already have a compatible package, select its category to import a folder or ZIP, or transfer the directory over HDC.
 
 - **Model Gallery**: browse and download conversation, decision, embedding or reranking models, starting in the category selected on the Model tab. Cards use two columns in wide windows and one column on phones and in narrow windows. Conversation and embedding models come from the official MNN gallery, with bge-small-zh-v1.5 retained as a supplemental embedding source. Qwen3-Reranker models come from the MNN organization on ModelScope, and Laya and H2O-Lightning are provided for decisions. The conversation catalog filters out embedding, safety-classification, pretrained completion and other non-conversation models. Package versions with confirmed configuration problems are rejected with an explanation before weights are downloaded. Before downloading weights, the app validates the configuration and pins the file revision. Cached and bundled catalogs remain available offline. Capability tags support filtering; they do not mean every listed model has been tested in this app on a device. Card summaries update from a separate online description file and are cached with the gallery; models without a curated entry keep their default description.
 - **Folder import**: select a complete MNN model directory through the system picker. The app checks available storage, then copies and validates the files without changing the source directory. If the picker cannot open, retry or use zip import.
 - **Zip import**: select a ZIP containing a complete MNN model directory. The app checks space for the staging copy; extraction needs additional space. Error messages identify the failed stage: copying, extraction, validation, or saving. The app does not impose a 2 GB limit, but large imports still depend on system support and available storage.
-- **Manual push for chat models**: useful for large models, offline imports, or when ZIP import fails. Push the directory, then scan it under Model Management.
+- **Manual directory transfer**: useful for large models, offline imports, or when ZIP import fails. Push the directory, then scan it under Model Management.
+
+Select a category on the Models page to import a folder or ZIP, or scan a directory copied to the device. From a computer, use `turbo model import LOCAL_DIRECTORY --type TYPE` to transfer and register the package. See the [device operations guide](docs/agent-device-guide.md#准备与导入模型) for supported formats in each category.
 
 ### Manually Push Chat Models
-
-The app can scan and register pushed directories for chat models only. Copying the files for H2O or other decision models, embedding models, or reranking models does not add them to the list. Install those models from the Model Gallery first. The built-in Laya model has a dedicated directory for offline setup. See the [device operations guide](docs/agent-device-guide.md#内置-laya-的固定目录).
 
 The model directory must be in **MNN format** — exported via MNN `llmexport.py` from HuggingFace weights, containing `config.json`, `llm_config.json`, tokenizer file, `llm.mnn`, `llm.mnn.weight`, etc. Original HuggingFace safetensors, GGUF, and MLX weights cannot be used directly.
 

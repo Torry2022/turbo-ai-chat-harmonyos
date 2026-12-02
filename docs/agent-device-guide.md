@@ -77,28 +77,32 @@ turbo --device DEVICE_ID api start --local
 turbo --device DEVICE_ID chat "用一句话介绍自己。" --json
 ```
 
-从导入结果的 `models[].id` 获取加载用的模型 ID。已有模型可先用 `model list --json` 查询。已经手动推送的对话模型用 `model scan` 注册。加载结果包含请求线程数、实际生效线程数和当前模型 ID。完整参数用 `turbo <命令> --help` 查阅。一次导入结束后再发起下一次。传输中断时，可先核对设备上的目录是否完整，完整后用 `model scan`，也可换一个目录名重新传输。
+从导入结果的 `models[].id` 获取加载用的模型 ID。已有模型可先用 `model list --json` 查询。已手动推送的模型用 `model scan --type TYPE` 注册。加载结果包含请求线程数、实际生效线程数和当前模型 ID。完整参数用 `turbo <命令> --help` 查阅。一次导入结束后再发起下一次。CLI 传输中断后可再次执行同一条导入命令。
 
 命令失败时返回非零退出状态，应用错误包含 `error.code` 和 `error.message`。`invalid_control_key` 表示需检查控制密钥。连不上时，检查 App 是否打开、命令行控制是否开启、对应设备的转发是否正常。App 正在读取目录时，可稍后再查 `status`。
 
 | 任务 | 对应命令 |
 | --- | --- |
 | 查状态和已安装模型 | `status --json`、`model list --json` |
-| 推送并注册 MNN 对话模型 | `model import LOCAL_DIRECTORY`，或推送完成后用 `model scan` |
+| 推送并注册模型 | `model import LOCAL_DIRECTORY --type TYPE`，或手动推送后用 `model scan --type TYPE` |
 | 加载、重新加载或释放 | `model load`、`model reload`、`model unload`。用 `--type` 指定 `chat`、`decision`、`embedding` 或 `rerank` |
 | 管理本机推理服务 | `api status`、`api start --local`、`api stop` |
 | 调用推理 | `chat "问题"`（可加 `--image PATH`）、`decide REQUEST.json`、`embed "文本"`、`rerank "查询" "文档一" "文档二"` |
 
 ## 准备与导入模型
 
-只有对话模型能在推送目录后通过扫描注册。H2O 等决策模型、向量模型和重排模型只复制文件不会加入列表。已通过模型广场安装的模型可以离线加载。安装包本身不含模型权重。
+在模型页选中对应分类后，「模型管理」可导入文件夹或 ZIP，也可扫描已推送到该分类目录的模型。CLI 用 `model import LOCAL_DIRECTORY --type TYPE` 传输并注册。省略 `--type` 时按对话模型处理。
 
-| 分类 | 现有离线使用或导入方式 |
-| --- | --- |
-| 对话 | 将完整 MNN 模型目录推到 `model-imports/`，在模型页的「模型管理」里点「扫描已推送目录」。也可从此处选择文件夹或 ZIP 导入。 |
-| 决策 | 可以离线加载已安装的模型。内置 Laya 另外支持固定目录识别，见下文。其他决策模型由模型广场在安装完成时注册。 |
-| 向量 | 可以离线加载已安装的模型。模型广场安装完成时会注册。直接推送文件没有注册入口。 |
-| 重排 | 可以离线加载已安装的模型。模型广场安装完成时会注册。直接推送文件没有注册入口。 |
+连接已有设备时，先运行 `turbo --device DEVICE_ID status --json`。在 `features` 中查找与目标分类对应的 `model_import_chat`、`model_import_decision`、`model_import_embedding` 或 `model_import_rerank`。例如，只有 `model_import_chat` 的旧构建支持导入对话模型，即使它能运行已经安装的重排模型。
+
+| 分类及 CLI 类型 | 手动推送目录 | 支持的本地包 |
+| --- | --- | --- |
+| 对话 `chat` | `model-imports/` | 带 MNN 对话配置、分词器和所需权重的模型目录。多模态模型还需配套视觉文件。 |
+| 决策 `decision` | `decision-models/` | 广场同规格的 Laya FP16 图和分词器（`laya.mnn`、`laya.tokbin`），或声明 `h2o-lightning-v1.4.2` 决策格式的完整 H2O-Lightning MNN 包。 |
+| 向量 `embedding` | `embedding-models/` | 带 MNN 配置和配套分词器、能被识别为文本编码器的模型包，如广场的 BGE 和 GTE。单独的编码器图和外部分词器无法直接导入。 |
+| 重排 `rerank` | `rerank-models/` | 已识别的 MNN 官方 Qwen3-Reranker 0.6B、4B 和 8B 模型包，按模型图指纹和配套权重大小校验。 |
+
+类型决定用哪套加载和推理接口。目录名可以自定，App 会检查包内文件。导入成功后使用返回的模型 ID 加载。手动推送的目录要先传完整，再运行 `model scan --type TYPE`。
 
 ### 推送对话模型目录
 
@@ -114,9 +118,7 @@ hdc -t DEVICE_ID file send -b com.torry.turbochat Qwen3-4B-Instruct-2507-MNN /da
 
 传输完成后再次扫描。模型出现在对话列表后，选中并加载。重复扫描同一个目录不会添加副本。 [HDC 命令参考](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/hdc/)
 
-### 内置 Laya 的固定目录
-
-有同版 Laya 预置包时，将原名的 `laya.mnn` 和 `laya.tokbin` 放在 `/data/storage/el2/base/haps/entry/files/laya-probe/`。重新打开 App 后，内置的 Laya 卡片会检查这两个文件和大小，再选择加载。这个目录只供内置 Laya 使用。H2O 等其他决策模型、向量及重排模型需先通过模型广场安装。
+旧版本已经放在 `files/laya-probe/` 的 Laya 文件仍可从原条目加载。新导入使用决策分类。
 
 ## 调用 API
 
@@ -198,7 +200,7 @@ hdc -t DEVICE_ID fport rm tcp:18080 tcp:8080
 ## 验收和排查
 
 - **安装**。HDC 回报成功后检查包名和版本。签名不匹配时核对设备已有的签名身份、目标设备是否在调试 Profile 内。未得到授权前保留现有安装和数据。
-- **模型推送后未出现**。对话模型先核对父目录层级、配置引用的文件和传输结果，再到「模型管理」扫描。若是内置 Laya，核对固定目录、文件名和文件大小。其余模型须通过模型广场安装。
+- **模型推送后未出现**。核对分类、目标目录和传输结果，在对应分类的「模型管理」中扫描，或执行 `model scan --type TYPE --json` 查看具体错误。修正报错的文件后再次扫描。
 - **服务已开却连不上**。确认目标设备、服务端口和 `hdc fport ls`。若电脑端口被占用，另选一个空闲的本地端口。电脑设置了代理时，应让回环地址直连。服务页没有局域网地址时仍可走 USB。设备后台能力受设备和系统限制，检查时让 Turbo 保持前台。
 - **请求已连通但推理失败**。401 时核对 API Key。模型列表为空或缺少目标 ID 时，先在正确分类加载模型。用该路由的正确请求格式做一次小型真实推理，记录模型 ID、接口、HTTP 状态和是否返回有效结果。
 
