@@ -118,6 +118,7 @@ export struct DownloadTaskMotion {
   @Prop opening: boolean = false
   onComplete: () => void = () => {}
   private controller?: DownloadPanelMotionController
+  @State private scrimOpacity: number = 0
   private frameStartNs: number = -1
   private running: boolean = false
 
@@ -125,13 +126,18 @@ export struct DownloadTaskMotion {
     if (this.snapshot === undefined) return
     this.controller = new DownloadPanelMotionController(this.snapshot, this.dock, this.targetSizePx,
       this.widthPx, this.heightPx)
-    this.controller.setProgress(this.opening ? 1 : 0)
+    this.setProgress(this.opening ? 1 : 0)
     this.running = true
     this.requestFrame()
   }
 
   aboutToDisappear(): void {
     this.running = false
+  }
+
+  private setProgress(panelToDock: number): void {
+    this.scrimOpacity = 1 - panelToDock
+    this.controller?.setProgress(panelToDock)
   }
 
   private requestFrame(): void {
@@ -141,7 +147,7 @@ export struct DownloadTaskMotion {
       const elapsed = (timeNs - this.frameStartNs) / 1000000
       const fraction = Math.min(1, elapsed / DOWNLOAD_TASK_MOTION_DURATION)
       const eased = fraction * fraction * (3 - 2 * fraction)
-      this.controller?.setProgress(this.opening ? 1 - eased : eased)
+      this.setProgress(this.opening ? 1 - eased : eased)
       if (fraction < 1) {
         this.requestFrame()
       } else {
@@ -152,7 +158,15 @@ export struct DownloadTaskMotion {
   }
 
   build() {
-    NodeContainer(this.controller)
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.download_task_scrim'))
+        .opacity(this.scrimOpacity)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      NodeContainer(this.controller).width('100%').height('100%')
+    }
       .width('100%')
       .height('100%')
       .hitTestBehavior(HitTestMode.None)

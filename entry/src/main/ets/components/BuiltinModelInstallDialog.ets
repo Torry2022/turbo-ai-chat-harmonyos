@@ -19,7 +19,7 @@ export struct BuiltinModelInstallDialog {
         .focusable(false)
         .width('100%')
         .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+        .backgroundColor($r('app.color.download_task_scrim'))
         .opacity(this.panelHidden ? 0 : 1)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .transition(dialogFade())

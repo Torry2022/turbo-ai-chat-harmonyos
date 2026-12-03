@@ -1,3 +1,4 @@
+import { AnimatorResult } from '@ohos.animator'
 import { ChatViewModel } from '../state/ChatViewModel'
 
 export const DOWNLOAD_TASK_BUTTON_SIZE: number = 46
@@ -16,6 +17,38 @@ export function clampDownloadTaskTop(top: number, height: number, topInset: numb
   const minimum = topInset + DOWNLOAD_TASK_BUTTON_MARGIN
   const maximum = Math.max(minimum, height - bottomInset - DOWNLOAD_TASK_BUTTON_SIZE - DOWNLOAD_TASK_BUTTON_MARGIN)
   return Math.min(maximum, Math.max(minimum, top))
+}
+
+@Component
+struct DownloadCompletionMark {
+  @State private progress: number = 0
+  private animator?: AnimatorResult
+
+  aboutToAppear(): void {
+    this.animator = this.getUIContext().createAnimator({
+      duration: 250, easing: 'ease-out', delay: 0, fill: 'forwards', direction: 'normal',
+      iterations: 1, begin: 0, end: 1
+    })
+    this.animator.onFrame = (value: number) => { this.progress = value }
+    this.animator.play()
+  }
+
+  aboutToDisappear(): void {
+    this.animator?.cancel()
+  }
+
+  private points(): number[][] {
+    // Both strokes are diagonal, so horizontal distance is proportional to path length.
+    const x = 3.85 + 14.3 * this.progress
+    if (x <= 8.525) return [[3.85, 11.18], [x, 11.18 + x - 3.85]]
+    return [[3.85, 11.18], [8.525, 15.855], [x, 15.855 - (x - 8.525)]]
+  }
+
+  build() {
+    Polyline().points(this.points()).width(22).height(22)
+      .fill(Color.Transparent).stroke($r('app.color.status_good')).strokeWidth(2.2)
+      .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+  }
 }
 
 @Component
@@ -80,7 +113,7 @@ export struct DownloadTaskButton {
         Circle().width(DOWNLOAD_TASK_BUTTON_SIZE).height(DOWNLOAD_TASK_BUTTON_SIZE)
           .fill(this.pressed ? $r('app.color.selected_background') : $r('app.color.card'))
           .opacity(0.95)
-        Progress({ value: this.viewModel.builtinModelInstallProgress, total: 100, type: ProgressType.Ring })
+        Progress({ value: this.viewModel.modelDownloadCompleted ? 100 : this.viewModel.builtinModelInstallProgress, total: 100, type: ProgressType.Ring })
           .width(DOWNLOAD_TASK_BUTTON_SIZE).height(DOWNLOAD_TASK_BUTTON_SIZE)
           .color(this.downloadAccentColor())
           .backgroundColor($r('app.color.control_track'))
@@ -89,10 +122,7 @@ export struct DownloadTaskButton {
               ProgressStatus.LOADING : ProgressStatus.PROGRESSING })
           .accessibilityLevel('no')
         if (this.viewModel.modelDownloadCompleted) {
-          Image($r('app.media.icon_download_complete')).width(22).height(22)
-            .fillColor($r('app.color.status_good'))
-            .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.82, y: 0.82 }))
-              .animation({ duration: 200, curve: Curve.EaseOut }))
+          DownloadCompletionMark()
         } else if (this.viewModel.builtinModelInstalling && this.viewModel.builtinModelInstallProgress > 0) {
           Text(`${this.downloadPercent()}%`)
             .fontSize(14).fontWeight(600).fontColor($r('app.color.button_action_text'))
@@ -107,6 +137,7 @@ export struct DownloadTaskButton {
     }
     .width(DOWNLOAD_TASK_BUTTON_SIZE).height(DOWNLOAD_TASK_BUTTON_SIZE).padding(0)
     .position({ x: this.dragging ? this.dragX : this.dockX(), y: this.dragging ? this.dragY : this.dockY() })
+    .animation(this.dragging ? undefined : { duration: 200, curve: Curve.EaseOut })
     .backgroundColor(Color.Transparent)
     .borderRadius(DOWNLOAD_TASK_BUTTON_SIZE / 2)
     .shadow({ radius: 8, color: '#22000000', offsetY: 2 })

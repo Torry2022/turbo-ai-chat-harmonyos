@@ -3377,7 +3377,7 @@ orderedSpecializedModels(profiles: ModelProfile[]): ModelProfile[] {
     this.modelDownloadCompletionTimer = setTimeout(() => {
       this.clearModelDownloadCompletion()
       this.notify()
-    }, 1250)
+    }, 4000)
   }
 
   private clearModelDownloadCompletion(): void {

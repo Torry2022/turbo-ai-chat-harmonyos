@@ -119,7 +119,7 @@ checkDownloadTaskRecovery().catch(error => { console.error(error); process.exitC
   const toasts = [];
   const Completion = vm.runInNewContext(code + '\nCompletion', {
     setTimeout: (callback, delay) => {
-      assert.equal(delay, 1250);
+      assert.equal(delay, 4000);
       timers.set(++timerId, callback);
       return timerId;
     },

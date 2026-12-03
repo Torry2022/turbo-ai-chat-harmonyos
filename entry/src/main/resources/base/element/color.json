@@ -323,6 +323,10 @@
       "value": "#F4FAFF"
     },
     {
+      "name": "download_task_scrim",
+      "value": "#66000000"
+    },
+    {
       "name": "scrim",
       "value": "#00000099"
     },
