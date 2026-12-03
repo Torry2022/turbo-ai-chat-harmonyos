@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "descriptionVersion": 3,
-  "publishedAt": "2026-11-26T14:36:47Z",
+  "descriptionVersion": 4,
+  "publishedAt": "2026-12-03T09:44:39Z",
   "entries": [
     {
       "repo": "MNN/Qwen3.5-2B-MNN",
@@ -860,6 +860,188 @@
       "description": "Qwen3 多语言重排系列的小型版本，为查询与候选文本评分，用于检索结果排序。",
       "sources": [
         "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-350M-MNN",
+      "description": "轻量纯文本模型，适合简短问答、改写和简单多轮对话。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-350M"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-700M-MNN",
+      "description": "面向端侧的纯文本对话模型，可用于简短问答、改写和日常内容整理。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-700M"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-1.2B-MNN",
+      "description": "通用文本模型，适合多轮问答、文档摘要与简短写作。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-1.2B"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-1.2B-Extract-MNN",
+      "description": "结构化提取版，可从原文找出指定字段并按约定格式整理。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-1.2B-Extract"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-1.2B-RAG-MNN",
+      "description": "为资料问答优化，可根据随问题提供的文档片段组织回答。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-1.2B-RAG"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-1.2B-Tool-MNN",
+      "description": "为工具调用优化，可生成工具名和参数，供调用方执行。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-1.2B-Tool"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2.5-1.2B-Instruct-MNN",
+      "description": "轻量指令模型，适合用中文等多种语言问答、写作和整理资料。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2.5-1.2B-JP-MNN",
+      "description": "为日语知识与指令理解优化，适合日语问答和写作。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2.5-1.2B-Thinking-MNN",
+      "description": "同系列的推理版，适合需要分步骤分析的文本问题。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-2.6B-MNN",
+      "description": "通用文本模型，可用于多轮对话、资料归纳和写作。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-2.6B"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-2.6B-Exp-MNN",
+      "description": "基于同尺寸模型的实验版，进一步训练了指令遵循、知识问答与数学。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-2.6B-Exp"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-2.6B-Transcript-MNN",
+      "description": "用于整理会议转录文本，可提取讨论要点、决定和待办事项。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-2.6B-Transcript"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-24B-A2B-MNN",
+      "description": "混合专家模型，每个 Token 激活约 20 亿参数，适合资料问答和摘要。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-24B-A2B"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-350M-ENJP-MT-MNN",
+      "description": "轻量英日互译模型，适合翻译短句和段落。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-350M-Extract-MNN",
+      "description": "轻量结构化提取模型，可从较短的输入中整理指定字段。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-350M-Extract"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-350M-Math-MNN",
+      "description": "为数学题优化的轻量模型，可生成解题过程与答案。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-350M-Math"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-350M-PII-Extract-JP-MNN",
+      "description": "用于从日语文本提取姓名、联系信息等个人信息。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-350M-PII-Extract-JP"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-VL-450M-MNN",
+      "description": "轻量图文模型，适合用英语询问图片中的物体、场景和细节。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-VL-450M"
+      ]
+    },
+    {
+      "repo": "MNN/LFM2-VL-1.6B-MNN",
+      "description": "图文问答模型，可根据照片、文档或图表回答问题。",
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2-VL-1.6B"
+      ]
+    },
+    {
+      "repo": "MNN/gemma-4-E4B-it-MNN",
+      "description": "面向端侧的 Gemma 4 指令模型，适合图片问答和文本任务。",
+      "sources": [
+        "https://huggingface.co/google/gemma-4-E4B"
+      ]
+    },
+    {
+      "repo": "MNN/gemma-4-26B-A4B-it-MNN",
+      "description": "Gemma 4 混合专家指令版，支持图文问答和多步推理。",
+      "sources": [
+        "https://huggingface.co/google/gemma-4-26B-A4B"
+      ]
+    },
+    {
+      "repo": "MNN/gemma-4-31B-it-MNN",
+      "description": "Gemma 4 大型稠密指令版，适合图文问答、代码和复杂推理。",
+      "sources": [
+        "https://huggingface.co/google/gemma-4-31B"
+      ]
+    },
+    {
+      "repo": "MNN/Qwen3.5-0.8B-Claude-4.6-Opus-Reasoning-Distilled-MNN",
+      "description": "基于较小的 Qwen3.5 规格蒸馏，适合尝试轻量推理。",
+      "sources": [
+        "https://huggingface.co/taobao-mnn/Qwen3.5-0.8B-Claude-4.6-Opus-Reasoning-Distilled-MNN"
+      ]
+    },
+    {
+      "repo": "MNN/Qwen3.5-2B-Claude-4.6-Opus-Reasoning-Distilled-MNN",
+      "description": "基于 Qwen3.5 2B 的推理蒸馏版，可用于多步文本问答。",
+      "sources": [
+        "https://huggingface.co/taobao-mnn/Qwen3.5-2B-Claude-4.6-Opus-Reasoning-Distilled-MNN"
+      ]
+    },
+    {
+      "repo": "MNN/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-MNN",
+      "description": "基于 Qwen3.5 4B 的推理蒸馏版，可用于数学与逻辑问答。",
+      "sources": [
+        "https://huggingface.co/taobao-mnn/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-MNN"
+      ]
+    },
+    {
+      "repo": "MNN/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled-MNN",
+      "description": "基于 Qwen3.5 27B 的推理蒸馏版，面向较复杂的文本推理。",
+      "sources": [
+        "https://huggingface.co/taobao-mnn/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled-MNN"
       ]
     }
   ]

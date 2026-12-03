@@ -512,6 +512,35 @@ async function main() {
     assert.equal(files.get(current), saved, 'catalog filtering must not remove a user installation');
     assert.equal(requests.length, 0, 'the cached catalog is filtered while offline');
   });
+  await check('bundled market works offline and yields only to an equal or newer official catalog', async () => {
+    const bundled = fs.readFileSync(path.resolve(sourceRoot, '../resources/rawfile/mnn_model_market.json'), 'utf8');
+    const descriptionText = fs.readFileSync(path.resolve(sourceRoot, '../resources/rawfile/model_descriptions_zh.json'), 'utf8');
+    const currentVersion = Number(JSON.parse(bundled).version);
+    const cache = '/test/model-catalog-official.json';
+    const id = 'official-lfm2-vl-450m-mnn';
+    files.set(cache, raw(official(String(currentVersion - 1))));
+    const service = new ModelCatalogService();
+    await service.load('/test', descriptionText, bundled);
+    assert.equal(service.findMarketItem(id).supportsImage, true);
+    assert.equal(service.findMarketItem(id).description, '轻量图文模型，适合用英语询问图片中的物体、场景和细节。');
+    assert.equal(requests.length, 0);
+    remote = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../model-catalog/catalog-v2.json'), 'utf8'));
+    officialResponse = response(official(String(currentVersion - 1)));
+    await service.refresh('/test');
+    assert(service.findMarketItem(id));
+    assert.equal(files.get(cache), raw(official(String(currentVersion - 1))));
+    officialResponse = response(official(String(currentVersion + 1)));
+    await service.refresh('/test');
+    assert(service.findMarketItem('official-example-mnn'));
+    assert.equal(service.findMarketItem(id), undefined);
+    const restarted = new ModelCatalogService();
+    await restarted.load('/test', descriptionText, bundled);
+    assert(restarted.findMarketItem('official-example-mnn'));
+    files.set(cache, '{broken');
+    const recovered = new ModelCatalogService();
+    await recovered.load('/test', descriptionText, bundled);
+    assert(recovered.findMarketItem(id));
+  });
   await check('invalid official refresh retains its cache and reports fallback rather than claiming it is current', async () => {
     officialResponse = response(official());
     remote = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../model-catalog/catalog-v2.json'), 'utf8'));

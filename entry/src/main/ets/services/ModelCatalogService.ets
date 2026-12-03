@@ -124,7 +124,7 @@ export class ModelCatalogService {
     return this.findItem(this.installedItems, id) !== undefined
   }
 
-  async load(filesDir: string, bundledDescriptions: string = ''): Promise<ModelCatalogLoadResult> {
+  async load(filesDir: string, bundledDescriptions: string = '', bundledOfficial: string = ''): Promise<ModelCatalogLoadResult> {
     if (bundledDescriptions.length > 0) {
       try { this.applyDescriptions(parseModelDescriptions(bundledDescriptions)) } catch (_) {
         hilog.warn(0, 'TurboAIChat', 'Ignoring invalid bundled model descriptions')
@@ -157,11 +157,19 @@ export class ModelCatalogService {
       }
     }
     const officialPath = `${filesDir}/${OFFICIAL_CATALOG_CACHE_FILE}`
-    await this.recoverAtomicFile(officialPath)
-    if (await this.exists(officialPath)) {
-      try { this.applyOfficialCatalog(parseOfficialModelCatalog(await fs.readText(officialPath), this.marketItems)) } catch (_) {
-        hilog.warn(0, 'TurboAIChat', 'Ignoring invalid official catalog cache')
+    if (bundledOfficial.length > 0) {
+      try { this.applyOfficialCatalog(parseOfficialModelCatalog(bundledOfficial, this.marketItems)) } catch (_) {
+        hilog.warn(0, 'TurboAIChat', 'Ignoring invalid bundled official model catalog')
       }
+    }
+    try {
+      await this.recoverAtomicFile(officialPath)
+      if (await this.exists(officialPath)) {
+        const cached = parseOfficialModelCatalog(await fs.readText(officialPath), this.marketItems)
+        if (cached.version >= this.officialVersion) this.applyOfficialCatalog(cached)
+      }
+    } catch (_) {
+      hilog.warn(0, 'TurboAIChat', 'Ignoring unreadable or invalid official catalog cache')
     }
     const rerankerPath = `${filesDir}/${RERANKER_CATALOG_CACHE_FILE}`
     await this.recoverAtomicFile(rerankerPath)
@@ -171,7 +179,7 @@ export class ModelCatalogService {
         this.rerankerCatalogStatus = '已载入上次更新的模型目录'
       } catch (_) { this.rerankerCatalogStatus = '目录缓存无效，请刷新重试' }
     } else { this.rerankerCatalogStatus = '尚未获取模型目录，请刷新' }
-    return this.result(this.source, this.officialVersion > 0 ? '已载入缓存的官方模型目录' :
+    return this.result(this.source, this.officialVersion > 0 ? '已载入官方模型目录' :
       this.catalogVersion > 0 ? '已载入上次更新的模型目录' : '正在使用安装包内置模型目录')
   }
 
@@ -202,7 +210,8 @@ export class ModelCatalogService {
           hilog.warn(0, 'TurboAIChat', 'Model description refresh failed: %{public}s', formatError(err))
         })
     ])
-    if (officialError !== undefined && supplementalError !== undefined && rerankerError !== undefined) throw officialError as Error
+    if (officialError !== undefined && supplementalError !== undefined && rerankerError !== undefined &&
+      this.officialVersion === 0) throw officialError as Error
     const result = this.result(this.source, officialError !== undefined ?
       (this.officialVersion > 0 ? '官方目录更新失败，已保留缓存' : '官方目录暂不可用，已使用补充目录') :
       updated ? '模型广场已更新' : '模型广场已是最新')
@@ -248,7 +257,7 @@ export class ModelCatalogService {
   private async refreshOfficial(filesDir: string): Promise<boolean> {
     const text = await this.requestCatalog(OFFICIAL_MODEL_CATALOG_URL, 'application/json')
     const catalog = parseOfficialModelCatalog(text, this.marketItems)
-    if (catalog.version < this.officialVersion) throw new Error('官方目录版本较旧，已保留当前目录')
+    if (catalog.version < this.officialVersion) return false
     const changed = catalog.version !== this.officialVersion
     await this.writeTextAtomically(`${filesDir}/${OFFICIAL_CATALOG_CACHE_FILE}`, text)
     this.applyOfficialCatalog(catalog)

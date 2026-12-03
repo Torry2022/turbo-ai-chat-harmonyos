@@ -514,14 +514,22 @@ export class ChatViewModel {
   }
 
   private async loadModelCatalog(context: common.UIAbilityContext): Promise<ModelCatalogLoadResult> {
+    const decoder = util.TextDecoder.create('utf-8')
     let descriptions = ''
+    let official = ''
     try {
       const bytes = await context.resourceManager.getRawFileContent('model_descriptions_zh.json')
-      descriptions = util.TextDecoder.create('utf-8').decodeToString(bytes)
+      descriptions = decoder.decodeToString(bytes)
     } catch (_) {
       console.warn('Unable to read bundled model descriptions; cached or default descriptions will be used')
     }
-    return this.modelCatalogService.load(this.filesDir, descriptions)
+    try {
+      const bytes = await context.resourceManager.getRawFileContent('mnn_model_market.json')
+      official = decoder.decodeToString(bytes)
+    } catch (_) {
+      console.warn('Unable to read bundled official model catalog; cached or supplemental models will be used')
+    }
+    return this.modelCatalogService.load(this.filesDir, descriptions, official)
   }
 
   dispose(): void {

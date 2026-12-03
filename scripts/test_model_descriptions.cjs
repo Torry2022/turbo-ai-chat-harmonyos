@@ -17,6 +17,7 @@ function load(file) {
 const {parseModelDescriptions, descriptionRepo} = load(path.join(root, 'utils/modelDescriptions.ets'));
 const text = fs.readFileSync(path.resolve(root, '../resources/rawfile/model_descriptions_zh.json'), 'utf8');
 const manifest = parseModelDescriptions(text);
+const bundledMarket = fs.readFileSync(path.resolve(root, '../resources/rawfile/mnn_model_market.json'), 'utf8');
 const fixture = {schemaVersion: 1, descriptionVersion: 1, publishedAt: '2026-11-03T06:00:00Z',
   entries: [{repo: 'MNN/Example-MNN', description: '已核实的模型用途', sources: ['https://example.com/card']}]};
 for (const patch of [{schemaVersion: 2}, {descriptionVersion: 0}, {descriptionVersion: 1.2},
@@ -51,14 +52,16 @@ const Subject = vm.runInNewContext(compile(`class Subject {${method.getText(ast)
 });
 (async () => {
   const view = new Subject(); let received;
-  Object.assign(view, {filesDir: '/sandbox', modelCatalogService: {load: async (dir, contents) => {
-    received = {dir, contents}; return 'loaded';
+  Object.assign(view, {filesDir: '/sandbox', modelCatalogService: {load: async (dir, contents, official) => {
+    received = {dir, contents, official}; return 'loaded';
   }}});
   assert.equal(await view.loadModelCatalog({resourceManager: {getRawFileContent: async name => {
-    assert.equal(name, 'model_descriptions_zh.json'); return Buffer.from(text, 'utf8');
+    assert(['model_descriptions_zh.json', 'mnn_model_market.json'].includes(name));
+    return Buffer.from(name === 'model_descriptions_zh.json' ? text : bundledMarket, 'utf8');
   }}}), 'loaded');
-  assert.equal(received.contents, text); assert.equal(received.dir, '/sandbox');
+  assert.equal(received.contents, text); assert.equal(received.official, bundledMarket); assert.equal(received.dir, '/sandbox');
   await view.loadModelCatalog({resourceManager: {getRawFileContent: async () => {throw Error('missing resource');}}});
   assert.equal(received.contents, '', 'missing resources leave cached/default descriptions usable');
-  console.log('PASS bundled UTF-8 descriptions reach the catalog service and resource failures retain fallbacks');
+  assert.equal(received.official, '', 'missing market resource leaves cached/supplemental models usable');
+  console.log('PASS bundled UTF-8 resources reach the catalog service and resource failures retain fallbacks');
 })().catch(error => {console.error(error); process.exitCode = 1;});
