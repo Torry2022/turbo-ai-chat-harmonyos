@@ -19,6 +19,45 @@ import { LengthMetrics, SelectionContainer, SelectionContainerAttribute, Selecti
 import { MessageSelectionPart, joinMessageSelection } from '../utils/messageSelection'
 import { formatPerfMetrics } from '../utils/generationText'
 
+const MESSAGE_AUTHOR_FONT_SIZE: number = 11
+
+@Component
+struct MessageBubbleHeader {
+  @BuilderParam content: () => void
+  private primaryHeight: number = 20
+  private statusBelow: boolean = false
+
+  onMeasureSize(_self: GeometryInfo, children: Measurable[], constraint: ConstraintSizeOptions): SizeResult {
+    const width = Number(constraint.maxWidth)
+    const measure = (child: Measurable, maxWidth: number): MeasureResult => {
+      return child.measure({ minWidth: 0, maxWidth, minHeight: 0, maxHeight: constraint.maxHeight })
+    }
+    const actions = measure(children[1], width)
+    const remaining = Math.max(0, width - actions.width - 8)
+    const author = measure(children[0], remaining)
+    const status = children.length > 2 ? measure(children[2], width) : undefined
+    this.statusBelow = status !== undefined && author.width + 8 + status.width > remaining
+    this.primaryHeight = Math.max(20, author.height, actions.height, this.statusBelow ? 0 : (status?.height ?? 0))
+    return { width, height: this.primaryHeight + (status !== undefined && this.statusBelow ? status.height + 4 : 0) }
+  }
+
+  onPlaceChildren(self: GeometryInfo, children: Layoutable[]): void {
+    const author = children[0].measureResult
+    const actions = children[1].measureResult
+    children[0].layout({ x: 0, y: (this.primaryHeight - author.height) / 2 })
+    children[1].layout({ x: Math.max(0, self.width - actions.width), y: (this.primaryHeight - actions.height) / 2 })
+    if (children.length > 2) {
+      const status = children[2].measureResult
+      children[2].layout(this.statusBelow ? { x: 0, y: this.primaryHeight + 4 } :
+        { x: author.width + 8, y: (this.primaryHeight - status.height) / 2 })
+    }
+  }
+
+  build() {
+    this.content()
+  }
+}
+
 @Component
 export struct MessageBubble {
   @Prop message: ChatMessage = {
@@ -83,6 +122,10 @@ export struct MessageBubble {
 
   @Prop highlighted: boolean = false
   onRegenerate: () => void = () => {}
+  @State private modelNamePopup: string = ''
+  private authorWidth: number = 0
+  private modelNameTouchStartedAt: number = -1
+  private modelNameOutsideDismissedAt: number = -1
   @State private selectionSnapshot: string = ''
   @State private tableViewportWidth: number = 0
   private measuredTableWidths: WeakMap<MarkdownBlock, number[]> = new WeakMap()
@@ -294,10 +337,9 @@ export struct MessageBubble {
   @Builder
   private GenerationStatusTag(text: string, detail: string, color: ResourceColor, background: ResourceColor) {
     Text(text)
-      .fontSize(11).fontColor(color).maxLines(1)
+      .fontSize(11).fontColor(color)
       .padding({ left: 7, right: 7, top: 2, bottom: 2 })
       .backgroundColor(background).borderRadius(4)
-      .margin({ left: 8 }).flexShrink(0)
       .bindTips(detail, { enableArrow: false })
       .accessibilityText(detail)
   }
@@ -654,6 +696,77 @@ export struct MessageBubble {
     .borderRadius(8)
   }
 
+  private modelNameIsClipped(name: string): boolean {
+    if (this.authorWidth <= 0) return false
+    const context = this.getUIContext()
+    const fullWidth = context.getMeasureUtils().measureText({ textContent: name, fontSize: MESSAGE_AUTHOR_FONT_SIZE })
+    return fullWidth > context.vp2px(this.authorWidth) + 1
+  }
+
+  private updateAuthorWidth(width: number): void {
+    this.authorWidth = width
+    if (this.modelNamePopup.length === 0) return
+    // Apply popup state after ArkUI finishes the current layout.
+    setTimeout(() => {
+      if (this.modelNamePopup.length > 0 && !this.modelNameIsClipped(this.modelNamePopup)) this.modelNamePopup = ''
+    }, 0)
+  }
+
+  private toggleModelNamePopup(): void {
+    const touchStartedAt = this.modelNameTouchStartedAt
+    this.modelNameTouchStartedAt = -1
+    const name = this.message.modelName
+    if (this.message.role !== 'assistant' || !name?.trim().length) return
+    // ArkUI can dismiss the popup on pointer down, before delivering the anchor click.
+    const activationStartedAt = touchStartedAt < 0 ? Date.now() : touchStartedAt
+    const dismissedByThisTap = Math.abs(activationStartedAt - this.modelNameOutsideDismissedAt) <= 60
+    if (this.modelNamePopup.length > 0 || dismissedByThisTap) {
+      this.modelNamePopup = ''
+      return
+    }
+    if (this.modelNameIsClipped(name)) this.modelNamePopup = name
+  }
+
+  @Builder
+  private HeaderContent() {
+    Text(this.message.role === 'user' ? '你' :
+      (this.message.modelName?.trim().length ? this.message.modelName : '助手'))
+      .fontSize(MESSAGE_AUTHOR_FONT_SIZE)
+      .fontColor(this.message.role === 'user' ? $r('app.color.chat_user_meta') : $r('app.color.text_assistant_meta'))
+      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      .onSizeChange((_old: SizeResult, size: SizeResult) => this.updateAuthorWidth(size.width))
+      .onTouch((event: TouchEvent) => {
+        if (event.type === TouchType.Down) this.modelNameTouchStartedAt = Date.now()
+        else if (event.type === TouchType.Cancel) this.modelNameTouchStartedAt = -1
+      })
+      .onClick(() => this.toggleModelNamePopup())
+      .bindPopup(this.modelNamePopup.length > 0 && this.modelNamePopup === this.message.modelName, {
+        message: this.modelNamePopup,
+        placement: Placement.Top,
+        mask: false,
+        autoCancel: true,
+        onWillDismiss: (event: DismissPopupAction) => {
+          if (event.reason === DismissReason.TOUCH_OUTSIDE) this.modelNameOutsideDismissedAt = Date.now()
+          event.dismiss()
+        },
+        onStateChange: (event) => { if (!event.isVisible) this.modelNamePopup = '' }
+      })
+    Row() {
+      if (this.message.kind !== 'notice' &&
+        (this.answerText().length > 0 || this.canEdit || this.canRegenerate ||
+          (this.message.answerVersions?.length ?? 0) > 1)) {
+        this.MessageActions()
+      }
+      Text(this.message.time)
+        .fontSize(11)
+        .fontColor(this.message.role === 'user' ? $r('app.color.chat_user_time') : $r('app.color.text_caption'))
+        .margin({ left: 16 }).flexShrink(0)
+    }.alignItems(VerticalAlign.Center)
+    if (this.message.role === 'assistant') {
+      this.GenerationStatus()
+    }
+  }
+
   build() {
     Row() {
       if (this.message.role === 'user') {
@@ -662,27 +775,7 @@ export struct MessageBubble {
       Column({ space: 2 }) {
         Column({ space: this.editing ? 6 : 4 }) {
           if (!this.editing) {
-            Row() {
-              Row() {
-                Text(this.message.role === 'user' ? '你' : (this.message.modelName?.trim().length ? this.message.modelName : '助手'))
-                  .fontSize(11)
-                  .fontColor(this.message.role === 'user' ? $r('app.color.chat_user_meta') : $r('app.color.text_assistant_meta'))
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-                if (this.message.role === 'assistant') {
-                  this.GenerationStatus()
-                }
-                Blank().layoutWeight(1)
-              }.layoutWeight(1).alignItems(VerticalAlign.Center)
-              if (this.message.kind !== 'notice' &&
-                (this.answerText().length > 0 || this.canEdit || this.canRegenerate ||
-                  (this.message.answerVersions?.length ?? 0) > 1)) {
-                this.MessageActions()
-              }
-              Text(this.message.time)
-                .fontSize(11)
-                .fontColor(this.message.role === 'user' ? $r('app.color.chat_user_time') : $r('app.color.text_caption'))
-                .margin({ left: 16 }).flexShrink(0)
-            }.width('100%').height(20)
+            MessageBubbleHeader({ content: (): void => { this.HeaderContent() } }).width('100%')
           }
           if (this.message.imageUnavailable) {
             Text('有图片未能保存').fontSize(11).fontColor($r('app.color.text_muted'))
