@@ -54,6 +54,12 @@ The project can serve as a development and integration reference for local AI ap
 
 ## Recent Highlights
 
+### v2.5.1 — Model catalog refresh and chat layout fixes
+
+- Browse an updated bundled MNN catalog on first launch, even offline. The 26 newly listed packages include Chinese summaries.
+- Status labels move below the chat header when space runs out. Tap a truncated model name to show it in full.
+- The download dialog moves more smoothly to and from its floating button. The completion checkmark stays visible briefly.
+
 ### v2.5.0 — Offline import for all four model categories
 
 - Choose a category on the Models page to import a compatible folder or ZIP from the device. From a computer, the Turbo CLI can transfer and register a model directory on an offline device.
